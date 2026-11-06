@@ -1,7 +1,7 @@
 # API v3：Model Lab、工具与结构
 
 日期：2026-10-23  
-版本：3.2.2  
+版本：3.4.0  
 服务：`backend/app_v3.py`，默认监听 `0.0.0.0:8010`
 
 v3 在 v2 API（食品设计、证据、机制计算）之上新增 `/api/v3/lab/*`、工具路径、结构代理、PostgreSQL 知识库和合法资源目录。v2 端点保持兼容，见 `docs/API_V2.md`。
@@ -485,10 +485,10 @@ GET /api/v3/library/resolve?q=10.3390/polym17131871
 
 ### GET `/api/v3/structure/trajectory/{job_id}/{artifact:path}`
 
-把作业内的 GROMACS `.xtc` 轨迹转换成可直接加载的 PDB。`artifact` 必须是作业 `runtime/compute/<job_id>/` 内的相对路径；当前只接受 `.xtc`，并要求同目录存在 `md.tpr`。接口调用 `gmx select` 与 `trjconv`，结果缓存为 `viewer/<name>-v2.pdb`，使用文件锁避免并发重复转换。
+把作业内的 GROMACS `.xtc` 轨迹转换成可直接加载的 PDB。`artifact` 必须是作业 `runtime/compute/<job_id>/` 内的相对路径；当前只接受 `.xtc`，并要求同目录存在 `md.tpr`。非管理员只能访问 `owner` 等于当前用户名的作业。接口调用 `gmx select` 与 `trjconv`，结果缓存为 `viewer/<name>-v2.pdb`，使用文件锁避免并发重复转换。
 
 - 成功：`200`，`Content-Type: chemical/x-pdb`，返回多 `MODEL` PDB；默认 `Cache-Control: private, max-age=3600`。
-- 路径不存在或作业文件缺失：`404`。
+- 作业不存在、无权访问或作业文件缺失：`404`。
 - 路径穿越、非 `.xtc` 或无 `md.tpr`：`403`。
 - GROMACS 转换失败：`503`。
 - 仅用于轨迹可视化，不代表平衡采样或结合自由能。
@@ -531,3 +531,43 @@ GET /api/v3/library/resolve?q=10.3390/polym17131871
 - `503`：RAG 管线异常。
 
 完整逻辑、标签和限制见 `docs/KNOWLEDGE_RAG.md`。
+
+## 3.4.0 账户、隔离、下载与归档接口
+
+### 账户
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/auth/login` | `{username,password}`；设置 HttpOnly 会话 Cookie |
+| POST | `/api/auth/sms-code` | `{phone}`；未配置 `BIOFORGE_SMS_WEBHOOK` 时返回 `delivery=local_outbox` |
+| POST | `/api/auth/register` | `{username,password,phone,code}`；成功后直接建立会话 |
+| GET | `/api/auth/me` | 当前用户公开资料 |
+| GET | `/api/auth/users` | 管理员查看用户列表 |
+| POST | `/api/auth/users/{username}/disable?disabled=true` | 管理员停用/恢复；停用后现有会话失效 |
+| POST | `/api/auth/password` | `{current_password,new_password}`，只改当前用户密码 |
+
+### 每用户数据
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET/POST | `/api/v3/feedback` | 文本反馈保存为 `runtime/users/<slug>/feedback/<YYYY-MM>.md` + `all.jsonl` |
+| GET/POST | `/api/v3/input-log` | 表单输入日志；密码/验证码/Token 字段自动脱敏 |
+| GET | `/api/v3/assistant/status` | 当前用户 Ollama 状态与记录数 |
+| POST | `/api/v3/assistant/ask` | `{question}`，按当前用户保存历史 |
+| GET | `/api/v3/assistant/history` | 当前用户助手历史 |
+
+### 计算、下载与归档
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/v2/compute/jobs` | 只返回管理员全部或当前用户自己的作业 |
+| GET | `/api/v2/compute/jobs/{job_id}/export/json` | 作业参数/结果 JSON |
+| GET | `/api/v2/compute/jobs/{job_id}/export/csv` | 作业摘要 CSV |
+| GET | `/api/v2/compute/jobs/{job_id}/export/package` | 全文件 ZIP（生成 `package.zip`） |
+| GET | `/api/v3/structure/preview/{job_id}/{artifact}` | 去水、首帧/首模型、最多 80,000 原子的 PDB 预览；仍受作业所有权限制 |
+| GET | `/api/v3/simulations` | 已完成模拟归档列表（管理员全部，普通用户仅自己） |
+| POST | `/api/v3/simulations/sync` | 管理员触发已完成作业补归档 |
+| GET | `/api/v3/training/iterations` | 训练候选队列；状态为 `queued_for_review`，管理员全部，普通用户仅自己 |
+| GET | `/api/v3/knowledge/candidates` | 审核通过的 RAG 候选；`training_use=not_training_data` |
+
+`runtime/模拟/` 保存模拟副本与 `archive.json`；`runtime/训练/iterations.jsonl` 仅排队，不表示已训练模型。模拟值和文献标签不能当作实验真值；所有审核候选仍需回原文核验。

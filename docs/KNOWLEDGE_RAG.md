@@ -1,4 +1,4 @@
-# BioForge Studio 3.3.0 · RAG / 知识图谱 / 人工监督报告
+# BioForge Studio 3.3.0–3.4.0 · RAG / 知识图谱 / 人工监督报告
 
 > 状态：3.3.0 代码路径已实现；本地 10,000 篇 OA 文献库和设计证据图谱是首选证据源。
 > 外部 Europe PMC / OpenAlex 等合法 OA 公共 API 只在本地证据不足时使用；所有回答进入人工审核队列。
@@ -141,12 +141,12 @@ score = 0.44 * 前三本地相关性均值
 
 RAG 运行记录中的图谱是**检索用的轻量覆盖层**，不替换设计证据图谱。
 
-| 节点类型 | 例子 | 说明 |
-|---|---|---|
-| `query` | `query:current` | 当前用户问题 |
-| `local_paper` | `local:epmc-...` | 本地 BM25 命中的论文 |
-| `concept` | `concept:whey` | 论文标题/摘要关键词、作者关键词、MeSH 映射 |
-| `external_paper` | `external:<hash>` | 外部 OA 元数据条目 |
+| 节点类型             | 例子                | 说明                       |
+| ---------------- | ----------------- | ------------------------ |
+| `query`          | `query:current`   | 当前用户问题                   |
+| `local_paper`    | `local:epmc-...`  | 本地 BM25 命中的论文            |
+| `concept`        | `concept:whey`    | 论文标题/摘要关键词、作者关键词、MeSH 映射 |
+| `external_paper` | `external:<hash>` | 外部 OA 元数据条目              |
 
 | 边 | 中文标签 | 来源 | 状态 |
 |---|---|---|---|
@@ -282,3 +282,9 @@ reward ∈ [-1, 1]
 - LangGraph 状态图可编译并由 `langgraph` 执行。
 
 人工验收仍需：真实原文抽查、许可核对、不同领域问题集、Ollama 长回答引用率、移动端审核操作。
+
+## 3.4.0 审核候选（不是训练标签）
+
+- RAG approve 后，`backend/knowledge_candidates.py` 在 `runtime/knowledge_candidates/` 写一份 Markdown 和 `index.jsonl`，记录问题、回答、审核人、引用、质量/核验、警告和审核备注。
+- 候选状态固定为 `approved_for_retrieval_review`，`training_use` 固定为 `not_training_data`。它只表示“可进入检索复核队列”，不是同行评审、监管批准、监督学习标签或已训练模型。
+- `GET /api/v3/knowledge/candidates` 列出候选；人工仍需回原文核对。未通过/驳回的 run 不生成候选。

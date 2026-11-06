@@ -26,14 +26,14 @@
 
 - 远程访问时使用反向代理（Caddy/Nginx）+ TLS，并继续绑定回环地址。
 - 设置高强度 `BIOFORGE_TOKEN`，定期轮换；不要提交 token、`.env`、反馈数据库或模型文件。
-- 多用户场景不要共享单个 token；当前版本没有账号、RBAC、审计用户身份，需在代理层补认证与访问控制。
+- 3.4.0 已提供管理员/注册用户、停用/恢复和作业所有权隔离，但没有角色细分、找回密码、双因素或电信级实名验证；多租户公网仍应在代理层补认证/审计。
 - 定期备份 `runtime/feedback.db` 与 `runtime/models/`；备份也应加密。
 - 对外提供服务前，审查 CORS 与限速策略；当前允许 `*` 源但禁止 credentials，适合本地/内网工具，不适合多租户公网服务。
 - APK 当前使用本地演示密钥 `android/keystore/bioforge.keystore`（口令在构建脚本中）。生产发布必须重新生成密钥、离线保管，并更换包名/版本策略。
 
 ## 隐私边界
 
-- 无遥测、无账号、无广告、无第三方分析。
+- 无遥测、无广告、无第三方分析；3.4.0 注册账户和每用户反馈/输入日志只保存在本机 `runtime/`，管理员可停用账户。
 - 只有用户主动调用 `/api/db/*` 时才会访问外部数据库；查询内容会发送到对应机构。
 - 反馈数据只存在本地 SQLite；训练也在本地完成。
 - 设计任务默认保存在本地 `runtime/jobs/`，保留最近 30 个；删除任务目录即可删除记录。
@@ -103,3 +103,12 @@
 - 远程访问优先 Tailscale Serve 或 Cloudflare Tunnel + Access；不要直接公网端口转发 8010。
 - `runtime/rag/rag.sqlite3` 可能包含问题、回答、证据标题/摘要和审核备注，按内部数据管理；不要提交 Git。
 - 外部 API 只发送检索问题，不发送密码、Token、患者数据或未公开配方；仍应避免在问题中写入敏感信息。
+
+## 3.4.0 多用户隔离与移动端保存
+
+- 账户使用 PBKDF2-SHA256（240,000 次迭代、随机盐）；管理员和注册用户分别来自 `runtime/auth.json` 与 `runtime/users.json`。用户目录为 `runtime/users/<slug>/`，不根据原始用户名拼接路径。
+- 计算作业带 `owner`；非管理员访问 `/api/v2/compute/jobs*`、`/api/v3/structure/preview/*`、`/api/v3/structure/trajectory/*`、`/api/v3/simulations` 和 `/api/v3/training/iterations` 时只能看到 `owner` 等于当前用户名的记录。管理员可见全部；旧无主作业不再对其他普通用户开放。用户目录权限设置为 `0700`。
+- 手机号验证码默认写入 `runtime/sms/outbox.jsonl`（0600）；只有配置 `BIOFORGE_SMS_WEBHOOK` 才发送到外部网关。不要在生产环境把本地 outbox 当真实短信验证。
+- 输入日志对 `password/pass/secret/token/cookie/验证码/密码` 字段脱敏；反馈 Markdown 按用户和月份保存。日志仍可能包含敏感业务输入，备份和共享前必须审查。
+- Android/iOS `saveBase64` 只在用户主动点击保存后写文件；浏览器会话仍使用 HttpOnly Cookie。Android 原生启动页提供服务器设置/重试，但不绕过应用登录。
+- 审核通过的 RAG 候选只写入 `runtime/knowledge_candidates/`，标记 `training_use=not_training_data`；审核人是应用用户，不等于外部同行评审或监管批准。

@@ -2,6 +2,21 @@
 
 > 历史记录中的 8003 是 3.2.0 及更早版本的端口；自 3.2.1 起 BioForge 使用 8010，8003 已释放给 RustDesk。
 
+## v3.4.0 — 2026-11-05
+
+**主题：多用户与数据隔离、模拟归档/训练候选、结果下载与大结构预览、移动端启动兜底。**
+
+- 账户：手机号验证码注册、PBKDF2、管理员停用/恢复、每用户目录、助手/反馈/输入历史。
+- 隔离：计算作业带 `owner`；普通用户不能读取他人作业或结构预览；旧无主作业默认不共享。
+- 归档：完成作业复制到 `runtime/模拟/` 并写 `archive.json`；`runtime/训练/iterations.jsonl` 只排队，不把模拟值当实验标签。
+- 下载/预览：作业 JSON/CSV/全文件 ZIP；PDB/PDBQT/GRO 去水、首帧/首模型、80,000 原子上限。
+- 审核候选：RAG approve 后写 `runtime/knowledge_candidates/`，标记 `training_use=not_training_data`；新增 `/api/v3/knowledge/candidates`。
+- 移动端：Android/iOS 启动覆盖层、空白检测、重试、服务器设置、`saveBase64`、`setPinchZoom`。
+- 构建：Android APK `dist/BioForgeStudio-3.4.0.apk`，370,287 bytes，SHA-256 `1bb9c7f9b30c073629591d1c6b80e9cff907b42f2d80e8835d88ba67006dd34c`，versionCode 10 / versionName 3.4.0，v2/v3 签名通过；SW `bioforge-v340-1`。
+- iOS：源码/Xcode 工程/`ios/www` 已同步 3.4.0/build 10；当前无 macOS/Xcode，未构建、未推送 CI、无新 IPA。历史 3.3.0 IPA 仍可下载。
+- 验证：73 passed；`node --check web/app.js`、`node scripts/check_web.js` 通过；390×844 CDP 布局/注册/登录/设置/助手 smoke 通过。
+- 未做：Android/iOS 真机验收、真实 WebView 空白日志、真实短信网关验证。
+
 ## v3.3.0 — 2026-11-04
 
 **主题：本地优先 RAG、可审核知识图谱问答、人工回滚与跨 WiFi 访问。**

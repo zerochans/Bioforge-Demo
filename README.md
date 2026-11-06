@@ -1,15 +1,25 @@
-# BioForge Studio 3.3.0
+# BioForge Studio 3.4.0
 
 GitHub 仓库：<https://github.com/zerochans/Bioforge-Demo>  
 iOS CI：[![Build iOS unsigned IPA](https://github.com/zerochans/Bioforge-Demo/actions/workflows/build-ios-unsigned.yml/badge.svg)](https://github.com/zerochans/Bioforge-Demo/actions/workflows/build-ios-unsigned.yml)  
-3.3.0 当前构建：Android APK `dist/BioForgeStudio-3.3.0.apk`（versionCode 9，362,095 bytes，SHA-256 `c8b5fcc1bafa8785f02a370ff4b7e85be8ec874a1e60f2c6ef5c199d423d44cc`）；iOS 3.3.0 未签名 IPA 已发布（639,818 bytes，SHA-256 `61b17723935dbd30a99b9c26e77fc74759ae051c9529ebbd1edfb644ac198b10`，[下载](https://github.com/zerochans/Bioforge-Demo/releases/download/ios-unsigned-3.3.0/BioForgeStudio-3.3.0-unsigned.ipa) · [run](https://github.com/zerochans/Bioforge-Demo/actions/runs/41762199614)）。上一版 3.2.2 IPA 仍可下载（634,728 bytes，SHA-256 `d7186d551cff597d8f913883103674eb1ce2c71e302e80b19cb0091792e5964d`）。
+3.4.0 当前构建：Android APK `dist/BioForgeStudio-3.4.0.apk`（versionCode 10，370,287 bytes，SHA-256 `1bb9c7f9b30c073629591d1c6b80e9cff907b42f2d80e8835d88ba67006dd34c`）；iOS 源码/`ios/www` 已同步 3.4.0，但当前主机无 macOS/Xcode，尚未生成新的未签名 IPA。3.3.0 未签名 IPA 仍可下载（639,818 bytes，SHA-256 `61b17723935dbd30a99b9c26e77fc74759ae051c9529ebbd1edfb644ac198b10`，[下载](https://github.com/zerochans/Bioforge-Demo/releases/download/ios-unsigned-3.3.0/BioForgeStudio-3.3.0-unsigned.ipa) · [run](https://github.com/zerochans/Bioforge-Demo/actions/runs/41762199614)）。
 
 把一个产品目标，变成**一组可比较、可追溯、可计算**的食品配方或生物设计方案，并把配方/工艺实验数据接成**训练 → 不确定性 → 贝叶斯优化 → 实测回灌**的本地闭环。
 
-BioForge Studio 3.3.0 在 3.2.2 的基础上，新增 **LangGraph RAG + 知识图谱覆盖层 + 人工审核/回滚/反馈闭环**：先查本地 10,000 篇 OA 与图谱，证据不足才调用 Europe PMC/OpenAlex 公共 OA API，逐句核验后进入审核队列；并提供手机跨 WiFi 访问的 Tailscale/Cloudflare 两种方案。完整逻辑链、标签和限制见 [`docs/KNOWLEDGE_RAG.md`](docs/KNOWLEDGE_RAG.md)。
+BioForge Studio 3.4.0 在 3.3.0 的 LangGraph RAG + 人工审核基础上，新增 **多用户注册/停用与数据隔离、每用户助手/反馈/输入历史、模拟结果归档与训练候选队列、完整结果下载、大结构预览、移动端启动兜底和二进制导出**。RAG 审核通过的候选写入 `runtime/knowledge_candidates/`，只用于检索复核，不冒充同行评审、监管批准或监督训练标签。
 
 
 > **科学边界**：配方、指标、稳定性与机制结果仍是 curated prior、模板估算或计算假设；RAG 回答需人工审核，不能替代系统综述、同行评审、法规批准或湿实验。模型实验室是表格回归 + 采集函数，不是机理模型、通用大模型、法规批准、食品安全结论或湿实验替代品。演示集是 180 行合成数据，训练时必须显式确认。没有湿实验数据时，A 级证据仍为空。
+
+## v3.4.0 重点
+
+- **多用户与隔离**：手机号验证码注册、PBKDF2 账户、管理员停用/恢复、每用户助手/反馈/输入日志；计算作业按 `owner` 隔离，非管理员不能读取他人作业或结构。未配置短信网关时验证码只写入本机 outbox，并明确提示“未发送真实短信”。
+- **结果归档**：完成的模拟作业自动复制到 `runtime/模拟/` 并写 `archive.json`；`runtime/训练/iterations.jsonl` 只排队 `queued_for_review`，不把模拟/文献值当作实验真值。
+- **下载与 3D 稳定性**：作业支持 JSON/CSV/全文件 ZIP；PDB/PDBQT/GRO 预览去水、首帧/首模型、最多 80,000 原子，降低大结构卡死风险。
+- **审核知识候选**：RAG approve 后生成 Markdown + JSONL 候选（`runtime/knowledge_candidates/`），记录审核人、引用、警告和 `training_use=not_training_data`；新增 `/api/v3/knowledge/candidates`。
+- **移动端兜底**：Android/iOS 增加原生启动页、空白检测、重试、服务器设置、`saveBase64`/`setPinchZoom`；Android 3.4.0 APK 已构建，iOS 仍需 macOS/CI。
+- **UI**：注册弹窗、用户管理、输入历史、浮动助手、反馈、双指缩放、案例/资源折叠、作业层级与下载按钮；390×844 Chrome 模拟视口无启动错误。
+- **测试**：73 passed；覆盖注册/反馈/输入脱敏/停用、作业隔离、模拟归档幂等、审核候选。APK versionCode 10，SW `bioforge-v340-1`。
 
 ## v3.3.0 重点
 
@@ -77,10 +87,11 @@ BioForge Studio 3.3.0 在 3.2.2 的基础上，新增 **LangGraph RAG + 知识�
 
 | 交付物 | 路径 |
 |---|---|
-| Android APK 3.3.0 | `dist/BioForgeStudio-3.3.0.apk`（362,095 bytes；SHA-256 `c8b5fcc1bafa8785f02a370ff4b7e85be8ec874a1e60f2c6ef5c199d423d44cc`） |
-| iOS 工程 3.3.0 | `ios/BioForgeStudio.xcodeproj`（WKWebView 壳；CI 未签名 IPA 639,818 bytes，SHA-256 `61b17723935dbd30a99b9c26e77fc74759ae051c9529ebbd1edfb644ac198b10`） |
-| Web / PWA 3.3.0 | `web/index.html` |
-| FastAPI 3.3.0（端口 8010） | `backend/app_v3.py` |
+| Android APK 3.4.0 | `dist/BioForgeStudio-3.4.0.apk`（370,287 bytes；SHA-256 `1bb9c7f9b30c073629591d1c6b80e9cff907b42f2d80e8835d88ba67006dd34c`） |
+| iOS 工程 3.4.0 | `ios/BioForgeStudio.xcodeproj`（WKWebView 壳；源码/Web 已同步，待 macOS/CI 构建） |
+| 3.4.0 源码包 | `dist/BioForgeStudio-3.4.0-source.zip`（1.7 MB，SHA-256 见同名 `.sha256`） |
+| Web / PWA 3.4.0 | `web/index.html` |
+| FastAPI 3.4.0（端口 8010） | `backend/app_v3.py` |
 | RAG 编排 | `backend/knowledge_agent.py` + `backend/rag_store.py` |
 | RAG 报告 | `docs/KNOWLEDGE_RAG.md` |
 | 跨 WiFi 访问 | `docs/REMOTE_ACCESS.md` + `scripts/tailscale_serve.sh` + `scripts/public_tunnel.sh` |
@@ -97,7 +108,7 @@ BioForge Studio 3.3.0 在 3.2.2 的基础上，新增 **LangGraph RAG + 知识�
 | 本地机制计算 | `backend/compute.py` |
 | 文献/RAG/知识图谱 | `scripts/literature_pipeline.py` + `backend/literature.py` + `backend/knowledge_agent.py` + `backend/rag_store.py` |
 | 登录与会话 | `backend/auth.py` |
-| 测试 | `tests/`（69 passed，2026-11-03 回归） |
+| 测试 | `tests/`（73 passed，2026-11-05 回归） |
 | Docker 镜像 | `v300-app:latest`（`9d4514b067d7`，855 MB，含 LangGraph RAG 依赖；本地文献库需挂载） |
 | 远程部署 | `Dockerfile`、`docker-compose.yml`、`deploy/`、`docs/DEPLOYMENT.md` |
 | 文档 | `docs/`、`RELEASES.md`、`CHANGELOG.md` |
@@ -156,7 +167,7 @@ Token 只用于 API 鉴权，不是数据库密钥，也不会发送给第三方
 ### APK
 
 ```bash
-adb install -r dist/BioForgeStudio-3.3.0.apk
+adb install -r dist/BioForgeStudio-3.4.0.apk
 ```
 
 APK 是 WebView 客户端。首次启动必须填写服务器地址，例如 `http://10.194.51.41:8010/`，点“测试并保存”会请求 `/api/health` 验证；之后可从登录页或设置页重新打开服务器配置。

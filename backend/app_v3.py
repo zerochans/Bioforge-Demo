@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import json
 import logging
 import os
 import re
 import secrets
 import time
+import zipfile
 from collections import defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import __version__, assistant, auth, compute, data, datasources, db, engine, food, graph, knowledge_agent, lab, literature, notes, oa, query_text, rag_store, resources, training, validation
+from . import __version__, assistant, auth, compute, data, datasources, db, engine, food, graph, knowledge_agent, knowledge_candidates, lab, literature, notes, oa, query_text, rag_store, resources, simulations, training, userdata, validation
 
 LOG_PATH = data.LOGS_DIR / "bioforge.log"
 TOKEN_PATH = data.RUNTIME_DIR / ".token"
@@ -163,9 +166,15 @@ async def require_auth(request: Request, authorization: str | None = Header(defa
     if not general_limiter.allow(f"ip:{client}"):
         raise HTTPException(status_code=429, detail="rate limit exceeded")
     session = request.cookies.get(auth.COOKIE_NAME)
-    if session and auth.verify_session(session):
-        return
+    if session:
+        payload = auth.verify_session(session)
+        if payload:
+            request.state.username = payload.get("u")
+            request.state.auth_kind = "session"
+            return
     if not _auth_required():
+        request.state.username = auth.ensure_account()["username"]
+        request.state.auth_kind = "open"
         return
     token = _ensure_token()
     supplied = ""
@@ -175,6 +184,8 @@ async def require_auth(request: Request, authorization: str | None = Header(defa
         supplied = x_api_key.strip()
     if not supplied or not secrets.compare_digest(supplied, token):
         raise HTTPException(status_code=401, detail="missing or invalid API token")
+    request.state.username = auth.ensure_account()["username"]
+    request.state.auth_kind = "token"
 
 
 class LoginRequest(BaseModel):
@@ -185,6 +196,31 @@ class LoginRequest(BaseModel):
 class PasswordRequest(BaseModel):
     current_password: str = Field(min_length=1, max_length=200)
     new_password: str = Field(min_length=8, max_length=200)
+
+
+class SmsCodeRequest(BaseModel):
+    phone: str = Field(min_length=6, max_length=40)
+
+
+class RegisterRequest(BaseModel):
+    username: str = Field(min_length=2, max_length=32)
+    password: str = Field(min_length=8, max_length=200)
+    phone: str = Field(min_length=6, max_length=40)
+    code: str = Field(min_length=4, max_length=12)
+
+
+class UserFeedbackRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=8000)
+    page: str = Field(default="", max_length=120)
+    kind: str = Field(default="general", max_length=40)
+    contact: str = Field(default="", max_length=200)
+
+
+class InputLogRequest(BaseModel):
+    page: str = Field(default="", max_length=120)
+    conversation: str = Field(default="default", max_length=80)
+    action: str = Field(default="submit", max_length=80)
+    fields: dict[str, Any] = Field(default_factory=dict)
 
 
 class AssistantRequest(BaseModel):
@@ -371,12 +407,64 @@ async def auth_login(payload: LoginRequest, response: Response, request: Request
         secure=os.environ.get("BIOFORGE_COOKIE_SECURE", "0").strip().lower() in {"1", "true", "yes"}, path="/",
     )
     json_log.write({"ts": _now(), "event": "login_ok", "client": client})
-    return {"user": auth.public_account(), "expires": expires}
+    return {"user": auth.public_account(payload.username), "expires": expires}
+
+
+@app.post("/api/auth/sms-code")
+async def auth_sms_code(payload: SmsCodeRequest, request: Request) -> dict[str, Any]:
+    client = request.client.host if request.client else "local"
+    if not db_limiter.allow(f"sms:{client}"):
+        raise HTTPException(status_code=429, detail="sms rate limit exceeded")
+    try:
+        return await asyncio.to_thread(auth.send_sms_code, payload.phone)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+
+
+@app.post("/api/auth/register")
+async def auth_register(payload: RegisterRequest, response: Response, request: Request) -> dict[str, Any]:
+    client = request.client.host if request.client else "local"
+    if not db_limiter.allow(f"register:{client}"):
+        raise HTTPException(status_code=429, detail="register rate limit exceeded")
+    try:
+        if not await asyncio.to_thread(auth.verify_sms_code, payload.phone, payload.code):
+            raise HTTPException(status_code=422, detail="验证码无效或已过期。")
+        user = await asyncio.to_thread(auth.create_user, payload.username, payload.password, payload.phone)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    token, expires = auth.issue_session(user["username"])
+    response.set_cookie(
+        auth.COOKIE_NAME, token, max_age=auth.SESSION_TTL, httponly=True, samesite="lax",
+        secure=os.environ.get("BIOFORGE_COOKIE_SECURE", "0").strip().lower() in {"1", "true", "yes"}, path="/",
+    )
+    json_log.write({"ts": _now(), "event": "register_ok", "client": client, "user": user["username"]})
+    return {"user": user, "expires": expires}
 
 
 @app.get("/api/auth/me", dependencies=[Depends(require_auth)])
-async def auth_me() -> dict[str, Any]:
-    return {"user": auth.public_account(), "authenticated": True}
+async def auth_me(request: Request) -> dict[str, Any]:
+    return {"user": auth.public_account(getattr(request.state, "username", None)), "authenticated": True}
+
+
+@app.get("/api/auth/users", dependencies=[Depends(require_auth)])
+async def auth_users(request: Request) -> dict[str, Any]:
+    account = auth.public_account(getattr(request.state, "username", None))
+    if account.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="admin only")
+    return {"items": auth.list_users()}
+
+
+@app.post("/api/auth/users/{username}/disable", dependencies=[Depends(require_auth)])
+async def auth_disable_user(username: str, request: Request, disabled: bool = True) -> dict[str, Any]:
+    account = auth.public_account(getattr(request.state, "username", None))
+    if account.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="admin only")
+    try:
+        return auth.set_user_disabled(username, disabled)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
 
 
 @app.post("/api/auth/logout")
@@ -386,9 +474,9 @@ async def auth_logout(response: Response) -> dict[str, Any]:
 
 
 @app.post("/api/auth/password", dependencies=[Depends(require_auth)])
-async def auth_password(payload: PasswordRequest) -> dict[str, Any]:
+async def auth_password(payload: PasswordRequest, request: Request) -> dict[str, Any]:
     try:
-        return auth.change_password(payload.current_password, payload.new_password)
+        return auth.change_password(payload.current_password, payload.new_password, getattr(request.state, "username", None))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
@@ -431,14 +519,25 @@ def knowledge_search(q: str, limit: int = 8) -> dict[str, Any]:
         return {"backend": "sqlite-fallback", "query": q, "items": items, "count": len(items), "warning": str(exc)[:200]}
 
 
+@app.get("/api/v3/knowledge/candidates", dependencies=[Depends(require_auth)])
+def knowledge_candidates_list(limit: int = 100) -> dict[str, Any]:
+    items = knowledge_candidates.list_candidates(limit)
+    return {
+        "items": items,
+        "count": len(items),
+        "status": "approved_for_retrieval_review",
+        "note": "人工审核候选只用于检索复核；不是同行评审、监管批准或监督学习标签。",
+    }
+
+
 @app.get("/api/v3/resources", dependencies=[Depends(require_auth)])
 def resource_catalog() -> dict[str, Any]:
     return resources.catalog()
 
 
 @app.get("/api/v3/assistant/status", dependencies=[Depends(require_auth)])
-def assistant_status() -> dict[str, Any]:
-    return assistant.status()
+def assistant_status(request: Request) -> dict[str, Any]:
+    return assistant.status(getattr(request.state, "username", None))
 
 
 @app.post("/api/v3/assistant/ask", dependencies=[Depends(require_auth)])
@@ -447,7 +546,7 @@ async def assistant_ask(payload: AssistantRequest, request: Request) -> dict[str
     if not assistant_limiter.allow(f"ip:{client}"):
         raise HTTPException(status_code=429, detail="assistant rate limit exceeded; try again in a minute")
     try:
-        return await asyncio.to_thread(assistant.ask, payload.question)
+        return await asyncio.to_thread(assistant.ask, payload.question, getattr(request.state, "username", None))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     except RuntimeError as exc:
@@ -455,12 +554,37 @@ async def assistant_ask(payload: AssistantRequest, request: Request) -> dict[str
 
 
 @app.get("/api/v3/assistant/history", dependencies=[Depends(require_auth)])
-def assistant_history(limit: int = 200, q: str = "") -> dict[str, Any]:
+def assistant_history(request: Request, limit: int = 200, q: str = "") -> dict[str, Any]:
+    user = getattr(request.state, "username", None)
+    _, _, path = assistant._paths(user)
     return {
-        "items": assistant.recent(limit=max(1, min(500, limit)), query=q[:200]),
-        "history_path": str(assistant.HISTORY_PATH),
-        "count": assistant._count_history(),
+        "items": assistant.recent(limit=max(1, min(500, limit)), query=q[:200], user=user),
+        "history_path": str(path),
+        "count": assistant._count_history(user),
     }
+
+
+@app.post("/api/v3/feedback", dependencies=[Depends(require_auth)])
+async def user_feedback(payload: UserFeedbackRequest, request: Request) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(userdata.append_feedback, getattr(request.state, "username", None), payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.get("/api/v3/feedback", dependencies=[Depends(require_auth)])
+def user_feedback_list(request: Request, limit: int = 50) -> dict[str, Any]:
+    return {"items": userdata.list_feedback(getattr(request.state, "username", None), limit)}
+
+
+@app.post("/api/v3/input-log", dependencies=[Depends(require_auth)])
+async def input_log(payload: InputLogRequest, request: Request) -> dict[str, Any]:
+    return await asyncio.to_thread(userdata.log_input, getattr(request.state, "username", None), payload.model_dump())
+
+
+@app.get("/api/v3/input-log", dependencies=[Depends(require_auth)])
+def input_log_list(request: Request, limit: int = 100) -> dict[str, Any]:
+    return {"items": userdata.recent_inputs(getattr(request.state, "username", None), limit)}
 
 
 def _rag_record_or_404(run_id: str) -> dict[str, Any]:
@@ -681,8 +805,44 @@ def _manual_compute_query(options: dict[str, Any]) -> str:
     return "手动计算输入: " + " ; ".join(dict.fromkeys(manual)) if manual else ""
 
 
+def _current_user(request: Request) -> str:
+    return getattr(request.state, "username", None) or auth.ensure_account()["username"]
+
+
+def _is_admin(request: Request) -> bool:
+    try:
+        return auth.public_account(_current_user(request)).get("role") == "admin"
+    except Exception:
+        return False
+
+
+def _job_visible(job: dict[str, Any], request: Request) -> bool:
+    return _is_admin(request) or job.get("owner") == _current_user(request)
+
+
+def _job_rows(job: dict[str, Any]) -> list[list[Any]]:
+    result = job.get("result") or {}
+    haddock = result.get("haddock") or (result if result.get("engine") == "haddock" else {}) or {}
+    return [
+        ["job_id", job.get("id")], ["query", job.get("query") or ""], ["status", job.get("status")],
+        ["created_utc", job.get("created_utc") or ""], ["owner", job.get("owner") or ""],
+        ["vina_best_affinity_kcal_mol", (result.get("docking") or {}).get("best_affinity")],
+        ["md_time_ps", (result.get("gromacs") or {}).get("time_ps")],
+        ["md_mode", (result.get("gromacs") or {}).get("md_mode")],
+        ["em_potential_kj_mol", (result.get("gromacs") or {}).get("em_potential_kj_mol")],
+        ["cp2k_energy_hartree", (result.get("cp2k") or {}).get("energy_hartree")],
+        ["haddock_workflow", haddock.get("workflow")], ["haddock_best_score_au", haddock.get("score")],
+        ["haddock_score_unit", haddock.get("score_unit")],
+        ["haddock_models", len(haddock.get("models") or [])],
+        ["haddock_clusters", len(haddock.get("clusters") or [])],
+        ["haddock_best_model", haddock.get("best_model")],
+        ["parameter_fingerprint", job.get("parameter_fingerprint") or ""],
+        ["config_json", json.dumps(job.get("config") or {}, ensure_ascii=False)],
+    ]
+
+
 @app.post("/api/v2/compute/mechanism", dependencies=[Depends(require_auth)])
-async def compute_mechanism(payload: MechanismRequest) -> dict[str, Any]:
+async def compute_mechanism(payload: MechanismRequest, request: Request) -> dict[str, Any]:
     design = None
     if payload.design_id:
         path = data.DESIGNS_DIR / f"{payload.design_id}.json"
@@ -702,34 +862,120 @@ async def compute_mechanism(payload: MechanismRequest) -> dict[str, Any]:
             raise HTTPException(status_code=422, detail=error)
         design = {"brief": {"query": query}, "query": query, "design_id": payload.design_id}
     try:
-        return await asyncio.to_thread(compute.start_job, design, payload.options or {})
+        return await asyncio.to_thread(compute.start_job, design, payload.options or {}, _current_user(request))
     except ValueError as exc:
         await asyncio.to_thread(compute.record_rejected, design, payload.options or {}, str(exc))
         raise HTTPException(status_code=422, detail=str(exc))
 
 
 @app.get("/api/v2/compute/jobs/{job_id}", dependencies=[Depends(require_auth)])
-async def compute_job(job_id: str) -> dict[str, Any]:
+async def compute_job(job_id: str, request: Request) -> dict[str, Any]:
     _validate_job_id(job_id)
     try:
-        return compute.get_job(job_id)
+        job = compute.get_job(job_id)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="compute job not found")
+    if not _job_visible(job, request):
+        raise HTTPException(status_code=404, detail="compute job not found")
+    return job
 
 
 @app.get("/api/v2/compute/jobs", dependencies=[Depends(require_auth)])
-async def compute_jobs(limit: int = 100) -> dict[str, Any]:
-    return {"items": compute.list_jobs(max(1, min(500, limit)))}
+async def compute_jobs(request: Request, limit: int = 100) -> dict[str, Any]:
+    items = compute.list_jobs(max(1, min(500, limit)))
+    items = [job for job in items if _job_visible(job, request)]
+    return {"items": items}
 
 
 @app.get("/api/v2/compute/jobs/{job_id}/artifacts/{artifact:path}", dependencies=[Depends(require_auth)])
-async def compute_artifact(job_id: str, artifact: str) -> FileResponse:
+async def compute_artifact(job_id: str, artifact: str, request: Request) -> FileResponse:
     _validate_job_id(job_id)
+    try:
+        job = compute.get_job(job_id)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="compute job not found")
+    if not _job_visible(job, request):
+        raise HTTPException(status_code=404, detail="artifact not found")
     base = (data.COMPUTE_DIR / job_id).resolve()
     target = (base / artifact).resolve()
     if not str(target).startswith(str(base) + os.sep) or not target.is_file():
         raise HTTPException(status_code=404, detail="artifact not found")
     return FileResponse(target)
+
+
+@app.get("/api/v2/compute/jobs/{job_id}/export/json", dependencies=[Depends(require_auth)])
+async def compute_export_json(job_id: str, request: Request) -> JSONResponse:
+    _validate_job_id(job_id)
+    try:
+        job = compute.get_job(job_id)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="compute job not found")
+    if not _job_visible(job, request):
+        raise HTTPException(status_code=404, detail="compute job not found")
+    return JSONResponse(job, headers={"Content-Disposition": f'attachment; filename="{job_id}-parameters-and-results.json"'})
+
+
+@app.get("/api/v2/compute/jobs/{job_id}/export/csv", dependencies=[Depends(require_auth)])
+async def compute_export_csv(job_id: str, request: Request) -> Response:
+    _validate_job_id(job_id)
+    try:
+        job = compute.get_job(job_id)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="compute job not found")
+    if not _job_visible(job, request):
+        raise HTTPException(status_code=404, detail="compute job not found")
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerows(_job_rows(job))
+    return Response(output.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{job_id}-summary.csv"'})
+
+
+@app.get("/api/v2/compute/jobs/{job_id}/export/package", dependencies=[Depends(require_auth)])
+async def compute_export_package(job_id: str, request: Request) -> FileResponse:
+    _validate_job_id(job_id)
+    try:
+        job = compute.get_job(job_id)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="compute job not found")
+    if not _job_visible(job, request):
+        raise HTTPException(status_code=404, detail="compute job not found")
+    job_dir = (data.COMPUTE_DIR / job_id).resolve()
+    if not job_dir.is_dir():
+        raise HTTPException(status_code=404, detail="compute job not found")
+    zip_path = job_dir / "package.zip"
+    if not zip_path.exists():
+        tmp = job_dir / "package.tmp.zip"
+        with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for path in sorted(job_dir.rglob("*")):
+                if not path.is_file() or path == tmp or path == zip_path:
+                    continue
+                archive.write(path, path.relative_to(job_dir).as_posix())
+        os.replace(tmp, zip_path)
+    return FileResponse(zip_path, media_type="application/zip", filename=f"{job_id}-all-files.zip")
+
+
+@app.get("/api/v3/simulations", dependencies=[Depends(require_auth)])
+def simulation_list(request: Request, limit: int = 200) -> dict[str, Any]:
+    owner = None if _is_admin(request) else _current_user(request)
+    return {
+        "root": str(simulations.SIM_DIR),
+        "training_root": str(simulations.TRAIN_DIR),
+        "items": simulations.list_archives(limit, owner),
+        "iterations": simulations.training_iterations(min(500, limit), owner),
+    }
+
+
+@app.post("/api/v3/simulations/sync", dependencies=[Depends(require_auth)])
+async def simulation_sync(request: Request) -> dict[str, Any]:
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="admin only")
+    return await asyncio.to_thread(simulations.sync_completed, 500)
+
+
+@app.get("/api/v3/training/iterations", dependencies=[Depends(require_auth)])
+def training_iterations(request: Request, limit: int = 200) -> dict[str, Any]:
+    owner = None if _is_admin(request) else _current_user(request)
+    return {"items": simulations.training_iterations(limit, owner)}
 
 
 @app.get("/api/health")
@@ -1191,8 +1437,14 @@ async def literature_topics() -> dict[str, Any]:
 
 
 @app.get("/api/v3/structure/trajectory/{job_id}/{artifact:path}", dependencies=[Depends(require_auth)])
-async def structure_trajectory(job_id: str, artifact: str) -> FileResponse:
+async def structure_trajectory(job_id: str, artifact: str, request: Request) -> FileResponse:
     _validate_job_id(job_id)
+    try:
+        job = compute.get_job(job_id)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="compute job not found")
+    if not _job_visible(job, request):
+        raise HTTPException(status_code=404, detail="compute job not found")
     try:
         target = await asyncio.to_thread(compute.trajectory_pdb, job_id, artifact)
     except FileNotFoundError as exc:
@@ -1202,6 +1454,24 @@ async def structure_trajectory(job_id: str, artifact: str) -> FileResponse:
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)[:500])
     return FileResponse(target, media_type="chemical/x-pdb", filename=f"{job_id}-trajectory.pdb", headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.get("/api/v3/structure/preview/{job_id}/{artifact:path}", dependencies=[Depends(require_auth)])
+async def structure_preview(job_id: str, artifact: str, request: Request) -> PlainTextResponse:
+    _validate_job_id(job_id)
+    try:
+        job = compute.get_job(job_id)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="compute job not found")
+    if not _job_visible(job, request):
+        raise HTTPException(status_code=404, detail="job not found")
+    try:
+        text = await asyncio.to_thread(compute.structure_preview, job_id, artifact)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="artifact not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return PlainTextResponse(text, media_type="chemical/x-pdb", headers={"Cache-Control": "private, max-age=3600"})
 
 
 @app.get("/api/v3/structure/{pdb_id}", dependencies=[Depends(require_auth)])

@@ -140,3 +140,10 @@ curl -fsS http://127.0.0.1:8010/api/v3/rag/status
 - 3.3.0 镜像 `v300-app:latest` 为 `9d4514b067d7`（855 MB）；容器默认没有 `/media/h3c/.../bioforge_literature.db`，需要把宿主机文献库以只读卷挂载，并设置 `BIOFORGE_LITERATURE_DB` 指向容器内路径。
 - Ollama 必须可从服务进程访问；不可用时 RAG 退回确定性证据模板，不会伪造模型输出。
 - 外部 API 只使用 Europe PMC/OpenAlex 等合法 OA 公共入口；网络受限时会在 warnings 中报告。
+
+## 3.4.0 runtime 目录与重启
+
+- 新增用户目录：`runtime/users/<slug>/{assistant,feedback,inputs,simulations,training}`；手机挑战/outbox：`runtime/sms/`；模拟归档：`runtime/模拟/`；训练候选日志：`runtime/训练/iterations.jsonl`；审核候选：`runtime/knowledge_candidates/`。
+- 升级后需重启 8010 服务以加载新的 `app_v3.py`、账户和下载/归档逻辑；仅替换静态 Web 文件不会生效后端接口。
+- 已构建 APK：`dist/BioForgeStudio-3.4.0.apk`（versionCode 10，370,287 bytes，SHA-256 `1bb9c7f9b30c073629591d1c6b80e9cff907b42f2d80e8835d88ba67006dd34c`）。iOS 源码已同步但当前主机无 macOS/Xcode，未构建新 IPA。
+- 生产环境仍必须配置 HTTPS、修改默认管理员密码、限制 8010 访问并备份 `runtime/`；如需真实短信验证，配置 `BIOFORGE_SMS_WEBHOOK` 并核验供应商签名/频率限制。

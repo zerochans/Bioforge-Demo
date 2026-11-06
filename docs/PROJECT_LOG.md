@@ -294,3 +294,13 @@
 - 已下载并校验 3.3.0 未签名 IPA：639,818 bytes，SHA-256 `61b17723935dbd30a99b9c26e77fc74759ae051c9529ebbd1edfb644ac198b10`；Bundle ID `ai.bioforge.studio`，版本 3.3.0 (9)，iOS 15.0+，SW `bioforge-v330-rag-1`；无 `embedded.mobileprovision`/`_CodeSignature`。
 - Docker `v300-app:latest` 重建为 `9d4514b067d7`（855 MB），独立 18010 容器 health 3.3.0、`/api/v3/rag/status` 显示 LangGraph 已加载、静态页 3.3.0 后停止；未挂载宿主文献库，容器内本地库显示不可用。
 - 待完成：iOS/Android 真机验收、DeepAgent worker 安装验收、真实人工审核抽检。
+
+
+## 2026-11-05 · BioForge 3.4.0 多用户 / 隔离 / 归档 / 移动端兜底
+
+- 版本升至 3.4.0：后端/Web/Android/iOS 同步；Android versionCode 10；SW `bioforge-v340-1`。
+- 新增 `backend/userdata.py`、`backend/simulations.py`、`backend/knowledge_candidates.py`；`auth.py`/`assistant.py`/`compute.py`/`app_v3.py` 扩展多用户、所有者、反馈/输入、下载、归档和结构预览。
+- 修复/明确：非管理员不可见旧无主作业；模拟归档幂等；模拟值只进 `queued_for_review`，不作为实验标签；RAG approve 候选标记 `not_training_data`。
+- 前端补齐注册/用户管理/输入历史/浮动助手/反馈/缩放/折叠/作业下载；Android/iOS 增加启动覆盖层、空白检测、`saveBase64`、`setPinchZoom`。
+- 测试 73 passed；APK `370,287` bytes，SHA-256 `1bb9c7f9b30c073629591d1c6b80e9cff907b42f2d80e8835d88ba67006dd34c`，v2/v3 签名通过。
+- 390×844 CDP 验证登录/注册/助手/设置；确认先前截图裁切由 headless Chrome 最小布局宽度造成。未做真机验收，未推送 iOS CI；无新 IPA。

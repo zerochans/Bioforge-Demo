@@ -1,4 +1,20 @@
-# BioForge Studio 交付说明
+# BioForge Studio 交付清单
+
+## 3.4.0 增量交付（2026-11-05）
+
+| 项目 | 状态/路径 |
+|---|---|
+| Android APK | `dist/BioForgeStudio-3.4.0.apk`，370,287 bytes，versionCode 10 / versionName 3.4.0，SHA-256 `1bb9c7f9b30c073629591d1c6b80e9cff907b42f2d80e8835d88ba67006dd34c`；v2/v3 签名通过 |
+| Web/PWA | 3.4.0，SW `bioforge-v340-1`；注册、用户管理、输入历史、浮动助手、反馈、作业下载/预览 UI |
+| 后端 | 3.4.0；多用户/隔离/反馈/输入/下载/模拟归档/审核候选 API；host 8010 health 已验证 |
+| 数据目录 | `runtime/users/`、`runtime/sms/`、`runtime/模拟/`、`runtime/训练/`、`runtime/knowledge_candidates/` |
+| 测试 | 73 passed；`node --check` 与离线 Web 检查通过 |
+| 源码包 | `dist/BioForgeStudio-3.4.0-source.zip`，1.7 MB，SHA-256 见同名 `.sha256`；已排除 runtime/密钥/构建缓存 |
+| iOS | 源码/Xcode 工程/`ios/www` 已同步 3.4.0，CURRENT_PROJECT_VERSION 10；当前无 macOS/Xcode，未构建/未发布新 IPA |
+| 真机 | 未做 Android/iOS 真机验收；空白屏根因仍未通过真实 WebView 日志确认 |
+
+验证摘要：CDP 390×844 视口下登录卡 `x=24,w=342`、`bodyScroll=390`，无启动错误；注册弹窗、登录、设置页用户列表、助手弹窗均能打开。登录卡“右侧裁切”是 headless Chrome 最小 500 CSS px 的截图假象，不是已复现缺陷。
+
 
 ## 3.3.0 增量交付（2026-11-04，APK 构建于 11-03）
 

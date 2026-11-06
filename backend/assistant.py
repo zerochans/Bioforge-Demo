@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from . import data
+from . import auth, data
 
 OLLAMA_URL = os.environ.get("BIOFORGE_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = os.environ.get("BIOFORGE_OLLAMA_MODEL", "qwen3.8:27b")
@@ -31,7 +31,7 @@ SYSTEM_PROMPT = """你是 BioForge Studio 的本地使用助手。只回答与 B
 5. 用户用中文提问就用中文回答，用英文提问就用英文回答；先给直接答案，再给 2-5 个可操作步骤或边界说明。
 6. 不要输出你的内部推理过程，只给最终回答。"""
 
-APP_CONTEXT = """当前软件事实（2026-11-03，BioForge Studio 3.3.0 开发版）：
+APP_CONTEXT = """当前软件事实（2026-11-05，BioForge Studio 3.4.0 开发版）：
 - 页面顺序：设计、案例、在线证据、机制计算、模型实验室、资源库、使用指南、设置。
 - 资源库约 45 条合法入口，新增光谱与波谱证据组：NIST WebBook、SDBS、MassBank、HMDB、MetaboLights、GNPS、NMReDATA、PDB CCD；只提供入口，不抓取受限谱库。
 - 案例库覆盖 20 个食品体系 + 1 个乳清蛋白-槲皮素机制案例；UI 数字应从 API 动态读取，不写死。
@@ -42,6 +42,7 @@ APP_CONTEXT = """当前软件事实（2026-11-03，BioForge Studio 3.3.0 开发�
 - 模型实验室是表格模型与交叉验证，不是通用大模型；合成/模拟数据不能替代湿实验。实测回灌会写入证据图谱（lab_feedback → model/dataset → retrained model）。
 - 文献库是 Europe PMC OA 元数据和本地 BM25 索引；Obsidian 笔记可在指南页只读浏览，无法原样嵌入 Obsidian 桌面 UI。
 - 3.3.0 新增 LangGraph RAG：本地 BM25/图谱优先，证据不足时调用 Europe PMC/OpenAlex OA API，随后逐句核验；所有回答进入人工审核队列，可回滚。DeepAgent 需要 Python ≥3.11，当前主进程未启用，不能声称已运行 DeepAgent。
+- 3.4.0 新增多用户手机号注册/停用、每用户助手与反馈/输入历史、模拟结果归档到 runtime/模拟、训练队列 runtime/训练（仅排队，不把模拟值当实验标签）、计算作业按用户隔离、JSON/CSV/全文件 ZIP 下载、大结构预览（去水、首帧、最多 8 万原子）、审核通过的 RAG 候选写入 runtime/knowledge_candidates（仅供检索复核，不是训练标签）。
 - 默认演示账号是 admin，密码在 runtime/login.txt；生产前必须修改。服务端口 8010，8003 属于 RustDesk，不要占用。"""
 
 
@@ -86,35 +87,45 @@ def _models() -> list[dict[str, Any]]:
         return []
 
 
-def status() -> dict[str, Any]:
+def _paths(user: str | None = None) -> tuple[Path, Path, Path]:
+    if not user:
+        return ASSISTANT_DIR, BACKUP_DIR, HISTORY_PATH
+    root = data.RUNTIME_DIR / "users" / auth.user_slug(user) / "assistant"
+    return root, root / "backup", root / "history.jsonl"
+
+
+def status(user: str | None = None) -> dict[str, Any]:
     models = _models()
     names = [item.get("name") for item in models if item.get("name")]
     selected = OLLAMA_MODEL if OLLAMA_MODEL in names else (names[0] if names else OLLAMA_MODEL)
+    _, backup_dir, history_path = _paths(user)
     return {
         "available": bool(models),
         "url": OLLAMA_URL,
         "model": selected,
         "configured_model": OLLAMA_MODEL,
         "models": names,
-        "records": _count_history(),
-        "history_path": str(HISTORY_PATH),
-        "backup_dir": str(BACKUP_DIR),
-        "privacy": "问答会写入服务器本地记录；不要输入密码、Token 或未公开数据。",
+        "records": _count_history(user),
+        "history_path": str(history_path),
+        "backup_dir": str(backup_dir),
+        "user": user,
+        "privacy": "问答会写入当前登录用户的服务器本地目录；不要输入密码、Token 或未公开数据。",
     }
 
 
-def _save(record: dict[str, Any]) -> None:
-    ASSISTANT_DIR.mkdir(parents=True, exist_ok=True)
-    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+def _save(record: dict[str, Any], user: str | None = None) -> None:
+    assistant_dir, backup_dir, history_path = _paths(user)
+    assistant_dir.mkdir(parents=True, exist_ok=True)
+    backup_dir.mkdir(parents=True, exist_ok=True)
     line = json.dumps(record, ensure_ascii=False) + "\n"
     with _LOCK:
-        with HISTORY_PATH.open("a", encoding="utf-8") as handle:
+        with history_path.open("a", encoding="utf-8") as handle:
             handle.write(line)
         try:
-            os.chmod(HISTORY_PATH, 0o600)
+            os.chmod(history_path, 0o600)
         except OSError:
             pass
-        backup = BACKUP_DIR / f"{datetime.now(timezone.utc).strftime('%Y-%m')}.jsonl"
+        backup = backup_dir / f"{datetime.now(timezone.utc).strftime('%Y-%m')}.jsonl"
         with backup.open("a", encoding="utf-8") as handle:
             handle.write(line)
         try:
@@ -123,21 +134,23 @@ def _save(record: dict[str, Any]) -> None:
             pass
 
 
-def _count_history() -> int:
-    if not HISTORY_PATH.exists():
+def _count_history(user: str | None = None) -> int:
+    _, _, history_path = _paths(user)
+    if not history_path.exists():
         return 0
     try:
-        with HISTORY_PATH.open("r", encoding="utf-8", errors="ignore") as handle:
+        with history_path.open("r", encoding="utf-8", errors="ignore") as handle:
             return sum(1 for line in handle if line.strip())
     except OSError:
         return 0
 
 
-def recent(limit: int = 200, query: str = "") -> list[dict[str, Any]]:
-    if not HISTORY_PATH.exists():
+def recent(limit: int = 200, query: str = "", user: str | None = None) -> list[dict[str, Any]]:
+    _, _, history_path = _paths(user)
+    if not history_path.exists():
         return []
     try:
-        lines = [line for line in HISTORY_PATH.read_text(encoding="utf-8", errors="ignore").splitlines() if line.strip()]
+        lines = [line for line in history_path.read_text(encoding="utf-8", errors="ignore").splitlines() if line.strip()]
     except OSError:
         return []
     limit = max(1, min(500, int(limit)))
@@ -166,7 +179,7 @@ def recent(limit: int = 200, query: str = "") -> list[dict[str, Any]]:
     return items
 
 
-def ask(question: str) -> dict[str, Any]:
+def ask(question: str, user: str | None = None) -> dict[str, Any]:
     question = (question or "").strip()
     if not question:
         raise ValueError("question must not be empty")
@@ -256,5 +269,6 @@ def ask(question: str) -> dict[str, Any]:
         "done_reason": body.get("done_reason"),
         "eval_count": body.get("eval_count"),
     }
-    _save(record)
-    return {**record, "saved_to": str(HISTORY_PATH), "privacy": "已保存到服务器本地；可在 runtime/assistant/ 查看和备份。"}
+    _save(record, user)
+    _, _, history_path = _paths(user)
+    return {**record, "saved_to": str(history_path), "privacy": "已保存到当前登录用户的服务器本地目录；仅本人可在问答历史中查看。"}

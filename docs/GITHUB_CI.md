@@ -99,3 +99,10 @@ push 到 `main` 且改动涉及 `ios/BioForgeStudio/**`、`ios/BioForgeStudio.xc
 - 未签名 IPA 仍需 Sideloadly/AltStore 或 Apple 证书重签；CI 不包含任何 Apple 私钥或证书。
 
 - 3.3.0 Release：[ios-unsigned-3.3.0](https://github.com/zerochans/Bioforge-Demo/releases/tag/ios-unsigned-3.3.0)；IPA 639,818 bytes，SHA-256 `61b17723935dbd30a99b9c26e77fc74759ae051c9529ebbd1edfb644ac198b10`；已下载校验 Bundle ID `ai.bioforge.studio`、版本 3.3.0 (9)、iOS 15.0+、SW `bioforge-v330-rag-1`，无 provisioning/code signature（确为未签名）。
+
+
+## 3.4.0 CI 状态
+
+- `.github/workflows/build-ios-unsigned.yml` 与 `ios/ci/build_unsigned_ipa.sh` 的 `APP_VERSION` 已改为 `3.4.0`；Xcode 工程 `MARKETING_VERSION=3.4.0`、`CURRENT_PROJECT_VERSION=10`。
+- 本次未提交/未推送，因此没有 3.4.0 CI run、artifact 或 Release；先前 3.3.0 的 run `41762199614` 和 `ios-unsigned-3.3.0` 仍为历史记录。
+- 推送包含 `ios/**`、`web/**`、`scripts/sync_ios_web.sh` 或该 workflow 的提交后，才会触发 macOS 构建。iOS 真机安装仍需 Sideloadly/AltStore 或 Apple Developer 证书重签。

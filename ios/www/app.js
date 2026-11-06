@@ -45,6 +45,14 @@
     resourceQuery: "",
     theme: "aurora",
     themeMode: "auto",
+    conversation: (() => {
+      try {
+        const key = "bioforge:conversation";
+        let value = sessionStorage.getItem(key);
+        if (!value) { value = "C" + Date.now().toString(36); sessionStorage.setItem(key, value); }
+        return value;
+      } catch { return "default"; }
+    })(),
   };
 
   const pages = {
@@ -69,6 +77,7 @@
   function showLogin(message = "") {
     $("#login-gate").classList.remove("hidden");
     $("#app").classList.add("hidden");
+    $("#assistant-fab")?.classList.add("hidden");
     $("#login-error").textContent = message;
     $("#login-pass").value = "";
     setTimeout(() => $("#login-pass").focus(), 60);
@@ -94,6 +103,7 @@
   function showApp() {
     $("#login-gate").classList.add("hidden");
     $("#app").classList.remove("hidden");
+    $("#assistant-fab")?.classList.remove("hidden");
     $("#account-btn").textContent = (state.me?.username || "A").slice(0, 1).toUpperCase();
     const s = $("#settings-user");
     if (s) s.textContent = state.me?.username || "—";
@@ -137,7 +147,7 @@
     if (page === "lab") window.BioForgeLab?.enter();
     if (page === "evidence") { loadLiteratureStats(); if (!state.evidence && !state.graphView) runEvidence("quercetin"); }
     if (page === "cases" && !state.cases.length) loadCases();
-    if (page === "settings") { loadSourceCatalog(); loadKnowledgeStatus(); }
+    if (page === "settings") { loadSourceCatalog(); loadKnowledgeStatus(); loadInputHistory(); loadAdminUsers(); }
     if (page === "guide") { loadAssistantStatus(); loadNotes(); }
     if (page === "resources") loadResources();
   }
@@ -1888,27 +1898,50 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
+  async function downloadFromServer(url, filename) {
+    const bridge = window.AndroidBridge;
+    try {
+      const res = await fetch(url, { credentials: "same-origin" });
+      if (!res.ok) throw new Error(`下载失败 (${res.status})`);
+      const blob = await res.blob();
+      const type = blob.type || "application/octet-stream";
+      if (bridge?.saveBase64) {
+        const buffer = await blob.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        let binary = "";
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+        }
+        bridge.saveBase64(filename, type, btoa(binary));
+        toast(`已准备保存 ${filename}`);
+        return;
+      }
+      if (bridge?.saveText && /^(text\/|application\/(json|csv|xml))/.test(type)) {
+        bridge.saveText(filename, type, await blob.text());
+        toast(`已准备保存 ${filename}`);
+        return;
+      }
+      const a = document.createElement("a");
+      const objectUrl = URL.createObjectURL(blob);
+      a.href = objectUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+      toast(`开始下载 ${filename}`);
+    } catch (err) {
+      toast(err.message || "下载失败");
+    }
+  }
+
   function exportJob(job, kind) {
     if (!job) return;
-    if (kind === "json") {
-      downloadText(`${job.id}-parameters-and-results.json`, JSON.stringify(job, null, 2), "application/json");
-      return;
-    }
-    const result = job.result || {};
-    const haddock = result.haddock || (result.engine === "haddock" ? result : null);
-    const rows = [
-      ["job_id", job.id], ["query", job.query || ""], ["status", job.status], ["created_utc", job.created_utc || ""],
-      ["vina_best_affinity_kcal_mol", result.docking?.best_affinity ?? ""],
-      ["md_time_ps", result.gromacs?.time_ps ?? ""], ["md_mode", result.gromacs?.md_mode ?? ""], ["em_potential_kj_mol", result.gromacs?.em_potential_kj_mol ?? ""],
-      ["cp2k_energy_hartree", result.cp2k?.energy_hartree ?? ""],
-      ["haddock_workflow", haddock?.workflow ?? ""], ["haddock_best_score_au", haddock?.score ?? ""],
-      ["haddock_score_unit", haddock?.score_unit ?? ""], ["haddock_models", haddock?.models?.length ?? ""],
-      ["haddock_clusters", haddock?.clusters?.length ?? ""], ["haddock_best_model", haddock?.best_model ?? ""],
-      ["parameter_fingerprint", job.parameter_fingerprint || ""],
-      ["seed", (haddock ? job.config?.haddock_seed : job.config?.docking_seed) ?? ""], ["config_json", JSON.stringify(job.config || {})],
-    ];
-    const csv = rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
-    downloadText(`${job.id}-summary.csv`, csv, "text/csv");
+    const base = `/api/v2/compute/jobs/${encodeURIComponent(job.id)}`;
+    if (kind === "json") return downloadFromServer(`${base}/export/json`, `${job.id}-parameters-and-results.json`);
+    if (kind === "csv") return downloadFromServer(`${base}/export/csv`, `${job.id}-summary.csv`);
+    if (kind === "zip") return downloadFromServer(`${base}/export/package`, `${job.id}-all-files.zip`);
   }
 
   function renderJobs(jobs) {
@@ -1916,8 +1949,11 @@
     if (!list) return;
     const count = $("#jobs-count");
     if (count) count.textContent = state.lang === "en" ? `${jobs.length} jobs · newest first` : `${jobs.length} 个任务 · 按时间倒序`;
-    if (!jobs.length) { list.innerHTML = '<div class="empty card"><h3>还没有计算任务</h3><p>生成配方后点击“运行机制计算”，或在上方直接输入蛋白与配体。</p></div>'; translateSubtree(list); return; }
+    const historyCount = $("#jobs-history-count");
+    if (historyCount) historyCount.textContent = state.lang === "en" ? `${jobs.length} records` : `${jobs.length} 条`;
+    if (!jobs.length) { list.innerHTML = '<div class="empty"><h3>还没有计算任务</h3><p>生成配方后点击“运行机制计算”，或在上方直接输入蛋白与配体。</p></div>'; translateSubtree(list); return; }
     const openIds = new Set(Array.from(list.querySelectorAll("details.job[open]")).map((item) => item.dataset.jobId).filter(Boolean));
+    const openDetails = new Set(Array.from(list.querySelectorAll("details.job-detail[open]")).map((item) => item.dataset.jobDetail).filter(Boolean));
     list.innerHTML = jobs.map((j) => {
       const result = j.result || {};
       const pairs = j.pairs || [];
@@ -1996,23 +2032,29 @@
             <div><span>创建</span><b>${esc((j.created_utc || "").slice(0, 19).replace("T", " "))}</b></div>
           </div>
           ${j.error ? `<p class="note bad">${esc(localizedText(j.error))}</p>` : ""}
-          <details class="job-detail">
-            <summary>展开详细结果、步骤、文件与导出</summary>
+          <details class="job-detail" data-job-detail="${esc(j.id)}" ${openDetails.has(j.id) ? "open" : ""}>
+            <summary>展开详细结果、步骤、文件与下载（时间 · 文件 · 导出）</summary>
             <div class="job-steps">${(j.steps || []).map((s) => `<div class="job-step ${esc(s.status)}" title="${esc(s.detail || s.label)}">${esc(s.label)}</div>`).join("")}</div>
             ${table}
             ${j.parameter_fingerprint ? `<p class="fineprint mono" style="margin-top:8px">指纹 ${esc(j.parameter_fingerprint.slice(0, 20))}… · seed ${esc((isHaddock ? j.config?.haddock_seed : j.config?.docking_seed) ?? "—")}</p>` : ""}
-            ${artifacts.length ? `<div class="artifact-links">${artifacts.slice(0, 14).map((a) => {
-              const url = `/api/v2/compute/jobs/${encodeURIComponent(j.id)}/artifacts/${a.split("/").map(encodeURIComponent).join("/")}`;
-              if (/\.xtc$/i.test(a)) return `<button type="button" class="linkish trajectory-open" data-traj-url="/api/v3/structure/trajectory/${encodeURIComponent(j.id)}/${a.split("/").map(encodeURIComponent).join("/")}" data-pdb-label="${esc(`${j.id}/${a}`)}">3D 轨迹 · ${esc(a)}</button>`;
-              return /\.(pdb|pdbqt|gro)$/i.test(a)
-                ? `<button type="button" class="linkish structure-open" data-pdb-url="${esc(url)}" data-pdb-label="${esc(`${j.id}/${a}`)}">3D · ${esc(a)}</button>`
-                : `<a href="${url}" target="_blank" rel="noopener">${esc(a)}</a>`;
+            ${artifacts.length ? `<div class="artifact-links">${artifacts.map((a) => {
+              const encoded = a.split("/").map(encodeURIComponent).join("/");
+              const url = `/api/v2/compute/jobs/${encodeURIComponent(j.id)}/artifacts/${encoded}`;
+              const preview = `/api/v3/structure/preview/${encodeURIComponent(j.id)}/${encoded}`;
+              const name = esc(a);
+              const download = `<button type="button" class="linkish artifact-download" data-download-url="${esc(url)}" data-download-name="${esc(a.split("/").pop())}">下载</button>`;
+              if (/\.xtc$/i.test(a)) return `<span class="artifact-row"><button type="button" class="linkish trajectory-open" data-traj-url="/api/v3/structure/trajectory/${encodeURIComponent(j.id)}/${encoded}" data-pdb-label="${esc(`${j.id}/${a}`)}">3D 轨迹 · ${name}</button>${download}</span>`;
+              if (/\.(pdb|pdbqt|gro)$/i.test(a)) return `<span class="artifact-row"><button type="button" class="linkish structure-open" data-pdb-url="${esc(preview)}" data-pdb-label="${esc(`${j.id}/${a}`)}">3D · ${name}</button>${download}</span>`;
+              return `<span class="artifact-row"><a href="${url}" target="_blank" rel="noopener">${name}</a>${download}</span>`;
             }).join("")}</div>` : ""}
-            <div class="job-actions"><button type="button" class="linkish" data-export-job="json" data-job-id="${esc(j.id)}">导出参数与结果 JSON</button><button type="button" class="linkish" data-export-job="csv" data-job-id="${esc(j.id)}">导出摘要 CSV</button></div>
+            <div class="job-actions"><button type="button" class="linkish" data-export-job="json" data-job-id="${esc(j.id)}">导出参数与结果 JSON</button><button type="button" class="linkish" data-export-job="csv" data-job-id="${esc(j.id)}">导出摘要 CSV</button><button type="button" class="linkish" data-export-job="zip" data-job-id="${esc(j.id)}">下载全部文件 ZIP</button></div>
           </details>
         </div>
       </details>`;
     }).join("");
+    $$("details.job-detail", list).forEach((item) => {
+      if (openDetails.has(item.dataset.jobDetail)) item.open = true;
+    });
     translateSubtree(list);
   }
 
@@ -2249,7 +2291,7 @@
       if (note === null) return;
       button.disabled = true;
       try {
-        const res = await api(`/api/v3/rag/runs/${encodeURIComponent(runId)}/rollback`, { method: "POST", body: JSON.stringify({ reviewer: "local-human-reviewer", note, extra_query: note }) });
+        const res = await api(`/api/v3/rag/runs/${encodeURIComponent(runId)}/rollback`, { method: "POST", body: JSON.stringify({ reviewer: state.me?.username || "local-human-reviewer", note, extra_query: note }) });
         renderRagResult(res.new_run);
         toast(ragT("已回滚并生成新记录；旧记录保留。", "Rolled back; old record retained."));
         await loadRagQueue();
@@ -2270,9 +2312,13 @@
     if (note === null) return;
     button.disabled = true;
     try {
-      const res = await api(`/api/v3/rag/runs/${encodeURIComponent(runId)}/review`, { method: "POST", body: JSON.stringify({ action, reviewer: "local-human-reviewer", note }) });
+      const res = await api(`/api/v3/rag/runs/${encodeURIComponent(runId)}/review`, { method: "POST", body: JSON.stringify({ action, reviewer: state.me?.username || "local-human-reviewer", note }) });
       renderRagResult(res.record);
-      toast(action === "approve" ? ragT("已审核通过。", "Approved.") : ragT("已驳回。", "Rejected."));
+      if (action === "approve" && res.knowledge_candidate?.saved_to) {
+        toast(ragT(`已审核通过并保存候选：${res.knowledge_candidate.saved_to}`, `Approved and saved candidate: ${res.knowledge_candidate.saved_to}`));
+      } else {
+        toast(action === "approve" ? ragT("已审核通过。", "Approved.") : ragT("已驳回。", "Rejected."));
+      }
       await loadRagQueue();
     } catch (err) { toast(err.message); }
     finally { button.disabled = false; }
@@ -3118,7 +3164,7 @@
     "不会再用 quercetin 代替。若只想做蛋白短 MD，请关闭对接/QM 后另行确认。": "Quercetin will not be substituted silently. For protein-only short MD, disable docking/QM and confirm explicitly.",
     "当前本地映射包括": "Current local mappings:",
     "登录工作台": "Sign in", "用户名": "Username", "密码": "Password", "进入 Studio": "Enter Studio",
-    "修改服务器地址": "Change server address", "连接中": "Connecting", "v3.3.0 · 本地优先": "v3.3.0 · local-first",
+    "修改服务器地址": "Change server address", "连接中": "Connecting", "v3.4.0 · 本地优先": "v3.4.0 · local-first",
     "资源与全文入口": "Resources and full-text access", "打开完整资源库": "Open full resource directory",
     "一组": "set", "生成方案": "Generate plan", "正在组合配方与评估相互作用": "Composing formulations and evaluating interactions",
     "IR · UV-Vis · 荧光 · MS · NMR 参考入口": "IR · UV-Vis · fluorescence · MS · NMR reference entry points",
@@ -3399,7 +3445,7 @@
     "浏览器使用 HttpOnly 会话 Cookie。外部脚本/AutoDL 可使用服务器生成的 API Token：": "The browser uses an HttpOnly session cookie. External scripts/AutoDL can use a server-generated API token:",
     "Token 只用于 API 鉴权，不是数据库密钥，也不会传给第三方；请保持 0600 权限，不要提交到仓库。": "The token is only for API authentication, not a database key, and is never sent to third parties; keep it at mode 0600 and never commit it.",
     "有许可/凭据要求的来源不会伪装成“已接入”；需要机构代理或 API key 的来源会明确标注。": "Sources requiring a licence or credentials are never presented as connected; institutional proxy or API-key requirements are labelled explicitly.",
-    "食品引擎 2.1.0-food · 生物引擎 1.0.0 · 模型实验室 3.3.0 · 文献库 3.3.0": "Food engine 2.1.0-food · Biologic engine 1.0.0 · Model Lab 3.3.0 · Literature 3.3.0",
+    "食品引擎 2.1.0-food · 生物引擎 1.0.0 · 模型实验室 3.4.0 · 文献库 3.4.0": "Food engine 2.1.0-food · Biologic engine 1.0.0 · Model Lab 3.4.0 · Literature 3.4.0",
     "全部硬约束通过": "All hard constraints pass", "约束存在区间风险": "Constraint ranges at risk",
     "存在未达标约束": "Unmet constraints", "证据等级": "Evidence grade",
     "决策指数，不是概率": "Decision index, not a probability", "这张结果怎么读？": "How to read this result",
@@ -3995,7 +4041,265 @@
     observer.observe(document.body, { childList: true, subtree: true });
   }
 
+  function openRegisterModal() {
+    $("#register-modal")?.classList.remove("hidden");
+    $("#register-status").textContent = "";
+    setTimeout(() => $("#register-user")?.focus(), 80);
+  }
+
+  function closeRegisterModal() {
+    $("#register-modal")?.classList.add("hidden");
+  }
+
+  async function sendRegisterCode() {
+    const phone = $("#register-phone").value.trim();
+    const button = $("#send-code");
+    const status = $("#register-status");
+    if (!phone) { status.textContent = "请先填写手机号。"; return; }
+    button.disabled = true;
+    let remaining = 60;
+    const tick = () => {
+      if (remaining <= 0) { clearInterval(timer); button.disabled = false; button.textContent = "重新发送"; return; }
+      button.textContent = `${remaining}s 后重发`;
+      remaining -= 1;
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    try {
+      const res = await api("/api/auth/sms-code", { method: "POST", body: JSON.stringify({ phone }) });
+      status.textContent = res.message || "验证码已发送。";
+    } catch (err) {
+      status.textContent = err.message;
+      clearInterval(timer);
+      button.disabled = false;
+      button.textContent = "发送验证码";
+    }
+  }
+
+  async function registerAccount(event) {
+    event.preventDefault();
+    const username = $("#register-user").value.trim();
+    const password = $("#register-pass").value;
+    const confirm = $("#register-pass2").value;
+    const phone = $("#register-phone").value.trim();
+    const code = $("#register-code").value.trim();
+    const status = $("#register-status");
+    if (password !== confirm) { status.textContent = "两次输入的密码不一致。"; return; }
+    const button = $("#register-form button[type=submit]");
+    button.disabled = true;
+    try {
+      const res = await api("/api/auth/register", { method: "POST", body: JSON.stringify({ username, password, phone, code }) });
+      state.me = res.user;
+      closeRegisterModal();
+      $("#login-error").textContent = "";
+      showApp();
+      await bootData();
+      toast("注册成功，已自动登录。");
+    } catch (err) {
+      status.textContent = err.message;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function pinchEnabled() {
+    try { return localStorage.getItem("bioforge:pinch") !== "off"; } catch { return true; }
+  }
+
+  function applyPinchZoom(enabled) {
+    const meta = document.querySelector('meta[name="viewport"]');
+    if (meta) {
+      meta.setAttribute("content", enabled
+        ? "width=device-width, initial-scale=1, viewport-fit=cover"
+        : "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover");
+    }
+    try { localStorage.setItem("bioforge:pinch", enabled ? "on" : "off"); } catch { /* ignore */ }
+    const toggle = $("#pinch-zoom-toggle");
+    if (toggle) toggle.checked = enabled;
+    window.AndroidBridge?.setPinchZoom?.(enabled);
+  }
+
+  function initPinchZoom() {
+    const enabled = pinchEnabled();
+    applyPinchZoom(enabled);
+    $("#pinch-zoom-toggle")?.addEventListener("change", (event) => {
+      applyPinchZoom(event.target.checked);
+      toast(event.target.checked ? "已开启双指缩放。" : "已关闭页面缩放；3D 查看器内仍可缩放。");
+    });
+  }
+
+  function sanitizedFields(form) {
+    const fields = {};
+    Array.from(form.querySelectorAll("input, textarea, select")).forEach((el) => {
+      if (!el.id && !el.name) return;
+      if (el.type === "password" || /pass|secret|token|cookie|code|验证码|密码/i.test(`${el.id} ${el.name}`)) return;
+      const key = el.id || el.name;
+      if (el.type === "checkbox" || el.type === "radio") { fields[key] = Boolean(el.checked); return; }
+      if (el.type === "file") { fields[key] = el.files?.length ? `${el.files.length} file(s)` : ""; return; }
+      fields[key] = String(el.value || "").slice(0, 4000);
+    });
+    return fields;
+  }
+
+  function initInputLogging() {
+    const skip = new Set(["login-form", "register-form", "password-form", "assistant-feedback-form", "assistant-form", "assistant-modal-form"]);
+    document.addEventListener("submit", (event) => {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement) || skip.has(form.id)) return;
+      const payload = {
+        page: state.page,
+        conversation: state.conversation,
+        action: form.id || "submit",
+        fields: sanitizedFields(form),
+      };
+      setTimeout(() => {
+        api("/api/v3/input-log", { method: "POST", body: JSON.stringify(payload) }).catch(() => {});
+      }, 0);
+    }, true);
+  }
+
+  async function loadInputHistory() {
+    const box = $("#input-history-list");
+    if (!box) return;
+    try {
+      const res = await api("/api/v3/input-log?limit=60");
+      const items = res.items || [];
+      box.innerHTML = items.length ? items.map((item) => `
+        <details class="input-history-item">
+          <summary><b>${esc((item.ts || "").slice(0, 19).replace("T", " "))} · ${esc(item.page || "—")}</b><span class="fineprint">${esc(item.action || "")} · ${esc(item.id || "")}</span></summary>
+          <code>${esc(JSON.stringify(item.fields || {}, null, 2))}</code>
+        </details>`).join("") : '<span class="muted">还没有输入记录。登录后提交任意表单会自动保存。</span>';
+      translateSubtree(box);
+    } catch (err) {
+      box.innerHTML = `<span class="muted">${esc(err.message)}</span>`;
+    }
+  }
+
+  function openAssistantModal() {
+    $("#assistant-modal")?.classList.remove("hidden");
+    loadModalAssistantStatus();
+    loadModalAssistantHistory();
+    setTimeout(() => $("#assistant-modal-question")?.focus(), 80);
+  }
+
+  function closeAssistantModal() {
+    $("#assistant-modal")?.classList.add("hidden");
+  }
+
+  async function loadModalAssistantStatus() {
+    const status = $("#assistant-modal-status");
+    if (!status) return;
+    try {
+      const res = await api("/api/v3/assistant/status");
+      state.assistantStatus = res;
+      status.textContent = res.available
+        ? `本地模型 ${res.model} · 仅当前用户记录 · ${res.records || 0} 条`
+        : "本地 Ollama 不可达；请启动 Ollama 并确认模型名称。";
+    } catch (err) {
+      status.textContent = err.message;
+    }
+  }
+
+  async function loadModalAssistantHistory() {
+    const box = $("#assistant-modal-history-list");
+    if (!box) return;
+    try {
+      const res = await api("/api/v3/assistant/history?limit=100");
+      const items = res.items || [];
+      box.innerHTML = items.length ? items.map((item) => `
+        <details class="assistant-history-item" data-assistant-id="${esc(item.id || "")}">
+          <summary><b>${esc((item.ts || "").slice(0, 16).replace("T", " "))}</b> · ${esc(item.question || "")}</summary>
+          <div class="assistant-history-answer">${assistantLineBreaks(item.answer || "")}</div>
+        </details>`).join("") : '<p class="muted">当前用户还没有问答记录。</p>';
+      translateSubtree(box);
+    } catch (err) {
+      box.innerHTML = `<p class="muted">${esc(err.message)}</p>`;
+    }
+  }
+
+  async function askModalAssistant(event) {
+    event.preventDefault();
+    const input = $("#assistant-modal-question");
+    const answer = $("#assistant-modal-answer");
+    const button = $("#assistant-modal-form button[type=submit]");
+    const question = input.value.trim();
+    if (!question) return;
+    button.disabled = true;
+    answer.innerHTML = '<p class="muted">本地模型正在读取指南、软件事实和本轮问题…</p>';
+    try {
+      const res = await api("/api/v3/assistant/ask", { method: "POST", body: JSON.stringify({ question }) });
+      answer.innerHTML = `<div class="rag-answer-text">${assistantLineBreaks(res.answer || "")}</div><p class="meta">模型 ${esc(res.model || "")} · 已保存到 ${esc(res.saved_to || "")} · 仅当前用户可见</p>`;
+      input.value = "";
+      await loadModalAssistantHistory();
+    } catch (err) {
+      answer.innerHTML = `<p class="note bad">${esc(err.message)}</p>`;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function saveAssistantFeedback(event) {
+    event.preventDefault();
+    const status = $("#feedback-status");
+    const text = $("#feedback-text").value.trim();
+    if (!text) return;
+    try {
+      const res = await api("/api/v3/feedback", {
+        method: "POST",
+        body: JSON.stringify({ text, page: state.page, kind: "assistant_modal", contact: $("#feedback-contact").value.trim() }),
+      });
+      status.textContent = `已保存到 ${res.saved_to}`;
+      $("#feedback-text").value = "";
+      toast("反馈已保存。");
+    } catch (err) {
+      status.textContent = err.message;
+    }
+  }
+
+  async function loadAdminUsers() {
+    const card = $("#admin-users-card");
+    const box = $("#admin-users-list");
+    if (!card || !box) return;
+    if (state.me?.role !== "admin") { card.hidden = true; return; }
+    card.hidden = false;
+    try {
+      const res = await api("/api/auth/users");
+      const items = res.items || [];
+      box.innerHTML = items.map((user) => `
+        <div class="admin-user-row">
+          <div><b>${esc(user.username)}</b><span class="fineprint">${esc(user.role || "user")} · ${user.phone ? esc(user.phone) : "未绑定手机"} ${user.disabled ? " · 已停用" : ""}</span></div>
+          <button class="btn ghost small" type="button" data-toggle-user="${esc(user.username)}" data-disabled="${user.disabled ? "false" : "true"}">${user.disabled ? "恢复" : "停用"}</button>
+        </div>`).join("") || '<span class="muted">暂无注册用户。</span>';
+      translateSubtree(box);
+    } catch (err) {
+      box.innerHTML = `<span class="muted">${esc(err.message)}</span>`;
+    }
+  }
+
+  async function toggleAdminUser(button) {
+    const username = button.dataset.toggleUser;
+    const disabled = button.dataset.disabled === "true";
+    if (!username) return;
+    button.disabled = true;
+    try {
+      await api(`/api/auth/users/${encodeURIComponent(username)}/disable?disabled=${disabled}`, { method: "POST" });
+      toast(disabled ? `已停用 ${username}` : `已恢复 ${username}`);
+      await loadAdminUsers();
+    } catch (err) {
+      toast(err.message);
+      button.disabled = false;
+    }
+  }
+
+  function bindCollapseControls() {
+    $("#cases-expand-all")?.addEventListener("click", () => $$("#case-grid details.case-card").forEach((item) => { item.open = true; }));
+    $("#cases-collapse-all")?.addEventListener("click", () => $$("#case-grid details.case-card").forEach((item) => { item.open = false; }));
+    $("#resources-expand-all")?.addEventListener("click", () => $$("#resource-groups details.resource-group").forEach((item) => { item.open = true; }));
+    $("#resources-collapse-all")?.addEventListener("click", () => $$("#resource-groups details.resource-group").forEach((item) => { item.open = false; }));
+  }
+
   async function init() {
+    window.__bioforgeReady = true;
     initTheme();
     makeGuideCollapsible();
     modeButtons();
@@ -4009,6 +4313,22 @@
     $("#design-form").addEventListener("submit", submitDesign);
     $$("#quick-prompts .chip").forEach((c) => c.addEventListener("click", () => { $("#design-query").value = c.dataset.q; submitDesign(); }));
     $("#login-form").addEventListener("submit", login);
+    $("#open-register")?.addEventListener("click", openRegisterModal);
+    $("#register-close")?.addEventListener("click", closeRegisterModal);
+    $("#register-back")?.addEventListener("click", closeRegisterModal);
+    $("#send-code")?.addEventListener("click", sendRegisterCode);
+    $("#register-form")?.addEventListener("submit", registerAccount);
+    $("#register-modal")?.addEventListener("click", (event) => { if (event.target === $("#register-modal")) closeRegisterModal(); });
+    $("#assistant-fab")?.addEventListener("click", openAssistantModal);
+    $("#assistant-modal-close")?.addEventListener("click", closeAssistantModal);
+    $("#assistant-modal")?.addEventListener("click", (event) => { if (event.target === $("#assistant-modal")) closeAssistantModal(); });
+    $("#assistant-modal-form")?.addEventListener("submit", askModalAssistant);
+    $("#assistant-feedback-form")?.addEventListener("submit", saveAssistantFeedback);
+    $("#input-history-refresh")?.addEventListener("click", loadInputHistory);
+    $("#admin-users-refresh")?.addEventListener("click", loadAdminUsers);
+    initPinchZoom();
+    initInputLogging();
+    bindCollapseControls();
     $("#logout-btn")?.addEventListener("click", logout);
     $("#account-btn")?.addEventListener("click", () => setPage("settings"));
     $("#resource-chip")?.addEventListener("click", (event) => {
@@ -4081,6 +4401,10 @@
         item.querySelectorAll("details.job-detail").forEach((detail) => { detail.open = false; });
       });
     });
+    document.addEventListener("click", (e) => {
+      const button = e.target.closest("[data-toggle-user]");
+      if (button) toggleAdminUser(button);
+    });
     $("#jobs-list")?.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-pdb-url]");
       if (btn) {
@@ -4097,6 +4421,8 @@
       }
       const exportBtn = e.target.closest("[data-export-job]");
       if (exportBtn) exportJob(state.jobs.find((job) => job.id === exportBtn.dataset.jobId), exportBtn.dataset.exportJob);
+      const downloadBtn = e.target.closest("[data-download-url]");
+      if (downloadBtn) downloadFromServer(downloadBtn.dataset.downloadUrl, downloadBtn.dataset.downloadName || "bioforge-file");
     });
     swipe();
     initAssistantAndNotes();

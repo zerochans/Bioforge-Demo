@@ -1,4 +1,4 @@
-# 架构（v3.2.0）
+# 架构（v3.4.0，保留历史章节）
 
 ## 总览
 
@@ -125,3 +125,14 @@ flowchart LR
 - 入口：`backend/knowledge_agent.py`；记录：`backend/rag_store.py`；接口：`/api/v3/rag/*`。
 - 质量分/阈值、节点边标签、人工审核/回滚、DeepAgent 兼容性详见 `docs/KNOWLEDGE_RAG.md`。
 - 本地库仍是 SQLite FTS5/BM25；外部只使用合法 OA 公共 API；回答必须人工审核。
+
+## 3.4.0 模块与数据流
+
+- `backend/auth.py`：管理员/注册用户、PBKDF2、会话、手机号挑战、用户目录。
+- `backend/userdata.py`：每用户反馈 Markdown/JSONL 与脱敏输入日志。
+- `backend/simulations.py`：完成作业复制到 `runtime/模拟/`，写 `archive.json`，训练候选进入 `runtime/训练/iterations.jsonl`。
+- `backend/knowledge_candidates.py`：人工审核通过的 RAG 记录转成 Markdown/JSONL 候选，明确 `not_training_data`。
+- `backend/compute.py`：作业 `owner`、归档 hook、`structure_preview()`（去水/首帧/80k 原子）。
+- `backend/app_v3.py`：账户/用户/反馈/输入/助手/下载/归档/预览 API，并在作业读取处执行所有权过滤。
+- `web/app.js`：注册/管理员用户管理/输入历史/浮动助手/反馈/缩放/折叠/作业层级和原生下载桥接。
+- Android/iOS 原生壳：启动覆盖层、空白检测、服务器设置、重试、`saveBase64`、`setPinchZoom`；Web 资源分别同步到 `android/.../assets/www` 与 `ios/www`。

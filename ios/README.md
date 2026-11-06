@@ -3,12 +3,12 @@
 GitHub：<https://github.com/zerochans/Bioforge-Demo>  
 CI：<https://github.com/zerochans/Bioforge-Demo/actions/workflows/build-ios-unsigned.yml>
 
-这是 3.3.0 的原生 WKWebView 壳，行为与 Android APK 对齐：首次启动填写 BioForge 服务器地址并探测 `/api/health`，登录会话保存在系统 WebKit Cookie 存储；也可进入离线静态预览。iOS 端复用 Web 的 `window.AndroidBridge` 名称，实现 `saveText`、`openServerSettings`、`getServerUrl`、`toast`。
+这是 3.4.0 的原生 WKWebView 壳，行为与 Android APK 对齐：首次启动填写 BioForge 服务器地址并探测 `/api/health`，登录会话保存在系统 WebKit Cookie 存储；也可进入离线静态预览。iOS 端复用 Web 的 `window.AndroidBridge` 名称，实现 `saveText`、`saveBase64`、`setPinchZoom`、`openServerSettings`、`getServerUrl`、`toast`。
 
-## 状态（3.3.0）
+## 状态（3.4.0）
 
-- 工程版本已升到 3.3.0（CURRENT_PROJECT_VERSION 9）；Web 资源已通过 `scripts/sync_ios_web.sh` 同步，SW 为 `bioforge-v330-rag-1`。
-- 3.3.0 新增 RAG 证据/质量/审核 UI；CI [run 41762199614](https://github.com/zerochans/Bioforge-Demo/actions/runs/41762199614) 成功，Release [ios-unsigned-3.3.0](https://github.com/zerochans/Bioforge-Demo/releases/tag/ios-unsigned-3.3.0) 已发布未签名 IPA：639,818 bytes，SHA-256 `61b17723935dbd30a99b9c26e77fc74759ae051c9529ebbd1edfb644ac198b10`。
+- 工程版本已升到 3.4.0（CURRENT_PROJECT_VERSION 10）；Web 资源已通过 `scripts/sync_ios_web.sh` 同步，SW 为 `bioforge-v340-1`。
+- 3.4.0 新增原生启动页/空白检测/重试、`saveBase64` 二进制导出和 `setPinchZoom`；源码已同步，但当前主机无 macOS/Xcode，未构建新 IPA，也未触发 CI。历史 3.3.0 未签名 IPA 仍为 639,818 bytes，SHA-256 `61b17723935dbd30a99b9c26e77fc74759ae051c9529ebbd1edfb644ac198b10`。
 - 上一版 3.2.2 未签名 Release IPA 仍保留：634,728 bytes，SHA-256 `d7186d551cff597d8f913883103674eb1ce2c71e302e80b19cb0091792e5964d`；[run #3](https://github.com/zerochans/Bioforge-Demo/actions/runs/41572031544)。它**未做真机或模拟器验收**。
 - Linux 无法完成 iOS 编译和签名；必须使用 macOS、Xcode 和 Apple 签名凭据。
 - 不能把“工程存在”“CI 成功”或“未签名 artifact”表述为“已安装”或“已上架”。

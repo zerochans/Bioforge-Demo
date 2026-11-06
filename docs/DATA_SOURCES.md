@@ -154,3 +154,9 @@ v2.1 实测结果（2026-10-20）：
 - 外部结果只作为待审核线索，不自动成为本地已验证证据；缓存 24 小时。
 - 不接入 Sci-Hub、付费墙绕过、验证码规避或未授权批量下载。
 - 本地 10,000 篇 OA 库和设计证据图谱仍是首选来源；详见 `docs/KNOWLEDGE_RAG.md`。
+
+## 3.4.0 用户数据与审核候选
+
+- 注册手机号仅保存规范化号码和掩码展示；验证码挑战只保存哈希，默认 outbox 是本机文件，不声称已发送短信。
+- 用户反馈/输入日志保存在 `runtime/users/<slug>/`；输入日志对密码/验证码/Token 字段脱敏。管理员仍应限制 runtime 目录权限并定期清理。
+- 模拟归档 `runtime/模拟/` 保留来源作业和 `archive.json`；训练队列 `runtime/训练/iterations.jsonl` 仅排队。RAG 审核候选 `runtime/knowledge_candidates/` 明确 `not_training_data`。

@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 import pytest
 
-from backend import knowledge_agent as rag
+from backend import knowledge_candidates, knowledge_agent as rag
 from backend import literature, rag_store
 
 
@@ -29,6 +30,7 @@ def _row(paper_id: str, title: str, relevance: float = 0.68) -> dict:
 def rag_env(tmp_path, monkeypatch):
     monkeypatch.setattr(rag_store, "DB_PATH", tmp_path / "rag.sqlite3")
     monkeypatch.setattr(rag, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(knowledge_candidates, "CANDIDATE_DIR", tmp_path / "candidates")
     monkeypatch.setattr(rag, "_llm_enabled", lambda: False)
     monkeypatch.setattr(rag, "_external_enabled", lambda: False)
     monkeypatch.setattr(literature, "stats", lambda: {"available": True, "papers": 10000})
@@ -161,6 +163,7 @@ def test_rag_api_ask_and_review(tmp_path, monkeypatch):
     (tmp_path / "designs").mkdir()
     monkeypatch.setattr(rag_store, "DB_PATH", tmp_path / "api-rag.sqlite3")
     monkeypatch.setattr(rag, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(knowledge_candidates, "CANDIDATE_DIR", tmp_path / "candidates")
     monkeypatch.setattr(rag, "_llm_enabled", lambda: False)
     monkeypatch.setattr(rag, "_external_enabled", lambda: False)
     monkeypatch.setattr(literature, "stats", lambda: {"available": True, "papers": 10000})
@@ -192,6 +195,9 @@ def test_rag_api_ask_and_review(tmp_path, monkeypatch):
         reviewed = client.post(f"/api/v3/rag/runs/{run_id}/review", json={"action": "approve", "reviewer": "tester", "note": "ok"})
         assert reviewed.status_code == 200, reviewed.text
         assert reviewed.json()["status"] == "approved"
+        candidate = reviewed.json()["knowledge_candidate"]
+        assert candidate["training_use"] == "not_training_data"
+        assert Path(candidate["saved_to"]).exists()
         queue = client.get("/api/v3/rag/reviews?status=pending_review")
         assert queue.status_code == 200
         assert all(item["id"] != run_id for item in queue.json()["items"])

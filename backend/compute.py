@@ -19,7 +19,7 @@ from typing import Any
 
 import httpx
 
-from . import data
+from . import data, simulations
 
 MOLECULE_PYTHON = os.environ.get("BIOFORGE_PYTHON", sys.executable)
 GMX = os.environ.get(
@@ -2156,6 +2156,10 @@ def _run_haddock_job(job_id: str) -> None:
             job["finished_utc"] = _now()
             job["result"]["artifacts"] = artifacts
             _write_job(job)
+        try:
+            simulations.archive_job(job)
+        except Exception:
+            pass
     except Exception as exc:
         with _LOCK:
             job["status"] = "error"
@@ -2458,6 +2462,10 @@ def _run_job(job_id: str) -> None:
         job["finished_utc"] = _now()
         job["result"]["artifacts"] = artifacts
         _write_job(job)
+    try:
+        simulations.archive_job(job)
+    except Exception:
+        pass
 
 
 def _failed_job(query: str, design_id: str | None, options: dict[str, Any], error: str) -> dict[str, Any]:
@@ -2492,7 +2500,7 @@ def record_rejected(design: dict[str, Any] | None, options: dict[str, Any] | Non
     return _failed_job(query, design.get("design_id"), dict(options or {}), error)
 
 
-def start_job(design: dict[str, Any], options: dict[str, Any] | None = None) -> dict[str, Any]:
+def start_job(design: dict[str, Any], options: dict[str, Any] | None = None, owner: str | None = None) -> dict[str, Any]:
     data.ensure_dirs()
     options = dict(options or {})
     selected = design.get("selected") if isinstance(design.get("selected"), dict) else {}
@@ -2536,6 +2544,7 @@ def start_job(design: dict[str, Any], options: dict[str, Any] | None = None) -> 
             "pairs": [],
             "target": target,
             "haddock_target": target,
+            "owner": owner,
             "result": {},
             "error": None,
         }
@@ -2570,6 +2579,7 @@ def start_job(design: dict[str, Any], options: dict[str, Any] | None = None) -> 
         "config": config,
         "pairs": pairs,
         "target": pairs[0],
+        "owner": owner,
         "result": {},
         "error": None,
     }
@@ -2599,3 +2609,66 @@ def list_jobs(limit: int = 100) -> list[dict[str, Any]]:
             except Exception:
                 continue
     return items
+
+
+def structure_preview(job_id: str, artifact: str, max_atoms: int = 80000) -> str:
+    base = (data.COMPUTE_DIR / job_id).resolve()
+    target = (base / artifact).resolve()
+    if not str(target).startswith(str(base) + os.sep) or not target.is_file():
+        raise FileNotFoundError(artifact)
+    suffix = target.suffix.lower()
+    if suffix not in {".pdb", ".pdbqt", ".gro"}:
+        raise ValueError("unsupported structure preview type")
+    water = {"SOL", "WAT", "HOH", "TIP", "TIP3", "TIP3P", "TIP4", "SPC", "SPCE", "T3P", "T4P"}
+    if suffix == ".gro":
+        lines = target.read_text(encoding="utf-8", errors="ignore").splitlines()
+        if len(lines) < 3:
+            raise ValueError("empty GRO file")
+        try:
+            count = int(lines[1].strip())
+        except ValueError as exc:
+            raise ValueError("invalid GRO atom count") from exc
+        out = ["REMARK BioForge preview: first GRO frame, waters omitted"]
+        kept = 0
+        for index, line in enumerate(lines[2:2 + count]):
+            if len(line) < 44 or kept >= max_atoms:
+                continue
+            residue = line[5:10].strip().upper()
+            if residue in water:
+                continue
+            resid = int(line[0:5].strip() or "1")
+            atom = line[10:15].strip() or "X"
+            x, y, z = line[20:28], line[28:36], line[36:44]
+            element = re.sub(r"[^A-Za-z]", "", atom).upper()[:2] or "C"
+            out.append(f"ATOM  {kept + 1:5d} {atom:>4s} {residue:>3s} A{resid:4d}    {x:>8s}{y:>8s}{z:>8s}  1.00  0.00          {element:>2s}")
+            kept += 1
+        out.append("END")
+        if kept == 0:
+            raise ValueError("no displayable atoms in the first GRO frame")
+        return "\n".join(out)
+    kept = 0
+    models = 0
+    out = ["REMARK BioForge preview: first model/frame, waters omitted, atom cap applied"]
+    with target.open("r", encoding="utf-8", errors="ignore") as handle:
+        for line in handle:
+            if line.startswith("MODEL"):
+                models += 1
+                if models > 1:
+                    break
+                continue
+            if line.startswith("ENDMDL") and models == 1:
+                break
+            if line.startswith(("ATOM", "HETATM")):
+                residue = line[17:20].strip().upper()
+                if residue in water:
+                    continue
+                if kept >= max_atoms:
+                    continue
+                out.append(line.rstrip("\n"))
+                kept += 1
+            elif line.startswith(("HELIX", "SHEET", "CRYST1", "TER")):
+                out.append(line.rstrip("\n"))
+    out.append("END")
+    if kept == 0:
+        raise ValueError("no displayable atoms in the structure")
+    return "\n".join(out)

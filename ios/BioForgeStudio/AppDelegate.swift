@@ -48,6 +48,9 @@ final class BioForgeViewController: UIViewController {
     private var isProbing = false
     private var isServerDialogVisible = false
     private var toastLabel: UILabel?
+    private var bootOverlay: UIView?
+    private var bootStatusLabel: UILabel?
+    private var bootPending = true
     private var pendingExportURL: URL?
     private var hasStarted = false
     private var lastExternalOpen: (url: URL, date: Date)?
@@ -60,6 +63,7 @@ final class BioForgeViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = Self.backgroundColor
         configureWebView()
+        buildBootOverlay()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -110,10 +114,97 @@ final class BioForgeViewController: UIViewController {
     private func loadSavedServer() {
         savedServer = UserDefaults.standard.string(forKey: Self.serverKey) ?? ""
         if savedServer.isEmpty {
+            showBoot("请选择 BioForge 服务器地址")
             showServerDialog(firstRun: true)
             return
         }
+        showBoot("正在连接 \(savedServer) …")
         loadRemote(server: savedServer)
+    }
+
+    private func showBoot(_ message: String) {
+        bootPending = true
+        bootOverlay?.isHidden = false
+        bootStatusLabel?.text = message
+    }
+
+    private func hideBoot() {
+        bootPending = false
+        bootOverlay?.isHidden = true
+    }
+
+    private func buildBootOverlay() {
+        let overlay = UIView()
+        overlay.translatesAutoresizingMaskIntoConstraints = false
+        overlay.backgroundColor = Self.backgroundColor
+        view.addSubview(overlay)
+
+        let stack = UIStackView()
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 10
+        overlay.addSubview(stack)
+
+        let logo = UILabel()
+        logo.text = "⚗"
+        logo.font = .systemFont(ofSize: 46, weight: .bold)
+        logo.textColor = UIColor(red: 0, green: 113.0 / 255.0, blue: 227.0 / 255.0, alpha: 1)
+        stack.addArrangedSubview(logo)
+
+        let title = UILabel()
+        title.text = "BioForge Studio"
+        title.font = .systemFont(ofSize: 26, weight: .bold)
+        title.textColor = UIColor(red: 29.0 / 255.0, green: 29.0 / 255.0, blue: 31.0 / 255.0, alpha: 1)
+        stack.addArrangedSubview(title)
+
+        let subtitle = UILabel()
+        subtitle.text = "配方设计 · 在线证据 · 本地机制计算"
+        subtitle.font = .systemFont(ofSize: 13)
+        subtitle.textColor = .secondaryLabel
+        stack.addArrangedSubview(subtitle)
+
+        let status = UILabel()
+        status.text = "正在启动…"
+        status.numberOfLines = 0
+        status.textAlignment = .center
+        status.font = .systemFont(ofSize: 13)
+        status.textColor = .secondaryLabel
+        stack.addArrangedSubview(status)
+        bootStatusLabel = status
+
+        let actions = UIStackView()
+        actions.axis = .horizontal
+        actions.spacing = 8
+        let retry = UIButton(type: .system)
+        retry.setTitle("重新加载", for: .normal)
+        retry.addTarget(self, action: #selector(retryBoot), for: .touchUpInside)
+        actions.addArrangedSubview(retry)
+        let settings = UIButton(type: .system)
+        settings.setTitle("服务器设置", for: .normal)
+        settings.addTarget(self, action: #selector(openServerSettings), for: .touchUpInside)
+        actions.addArrangedSubview(settings)
+        stack.addArrangedSubview(actions)
+
+        NSLayoutConstraint.activate([
+            overlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            overlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            overlay.topAnchor.constraint(equalTo: view.topAnchor),
+            overlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            stack.centerXAnchor.constraint(equalTo: overlay.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: overlay.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: overlay.trailingAnchor, constant: -24)
+        ])
+        bootOverlay = overlay
+    }
+
+    @objc private func retryBoot() {
+        loadSavedServer()
+    }
+
+    @objc private func openServerSettings() {
+        showServerDialog(firstRun: false)
     }
 
     private func loadRemote(server: String) {
@@ -122,6 +213,7 @@ final class BioForgeViewController: UIViewController {
             return
         }
         offlinePreview = false
+        showBoot("正在加载工作台…")
         installBridge(server: server)
         webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 30))
     }
@@ -173,6 +265,17 @@ final class BioForgeViewController: UIViewController {
                 mime: String(mime || "text/plain"),
                 content: String(content || "")
               });
+            },
+            saveBase64: function (filename, mime, content) {
+              window.webkit.messageHandlers.bioforge.postMessage({
+                action: "saveBase64",
+                filename: String(filename || "bioforge-export.bin"),
+                mime: String(mime || "application/octet-stream"),
+                content: String(content || "")
+              });
+            },
+            setPinchZoom: function (enabled) {
+              window.webkit.messageHandlers.bioforge.postMessage({ action: "setPinchZoom", enabled: !!enabled });
             },
             openServerSettings: function () {
               window.webkit.messageHandlers.bioforge.postMessage({ action: "openServerSettings" });
@@ -323,13 +426,25 @@ final class BioForgeViewController: UIViewController {
     }
 
     private func saveText(filename: String?, mime: String?, content: String?) {
+        let data = (content ?? "").data(using: .utf8) ?? Data()
+        saveData(filename: filename, mime: mime, data: data)
+    }
+
+    private func saveBase64(filename: String?, mime: String?, content: String?) {
+        guard let data = Data(base64Encoded: content ?? "", options: .ignoreUnknownCharacters) else {
+            showToast("文件解码失败。")
+            return
+        }
+        saveData(filename: filename, mime: mime, data: data)
+    }
+
+    private func saveData(filename: String?, mime: String?, data: Data) {
         _ = mime
         guard presentedViewController == nil else {
             showToast("请先关闭当前对话框。")
             return
         }
         let name = sanitizeFilename(filename)
-        let data = (content ?? "").data(using: .utf8) ?? Data()
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         do {
             try data.write(to: url, options: .atomic)
@@ -344,6 +459,11 @@ final class BioForgeViewController: UIViewController {
         let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
         picker.delegate = self
         present(picker, animated: true)
+    }
+
+    private func setPinchZoom(_ enabled: Bool) {
+        webView.scrollView.pinchGestureRecognizer?.isEnabled = enabled
+        webView.scrollView.bouncesZoom = enabled
     }
 
     private func sanitizeFilename(_ filename: String?) -> String {
@@ -444,6 +564,14 @@ extension BioForgeViewController: WKScriptMessageHandler {
                 mime: body["mime"] as? String,
                 content: body["content"] as? String
             )
+        case "saveBase64":
+            saveBase64(
+                filename: body["filename"] as? String,
+                mime: body["mime"] as? String,
+                content: body["content"] as? String
+            )
+        case "setPinchZoom":
+            setPinchZoom(body["enabled"] as? Bool ?? true)
         case "openServerSettings":
             showServerDialog(firstRun: false)
         case "toast":
@@ -515,6 +643,25 @@ extension BioForgeViewController: WKNavigationDelegate {
         if let scheme = webView.url?.scheme?.lowercased(), scheme == "http" || scheme == "https" {
             offlinePreview = false
         }
+        let script = """
+        (function () {
+          var gate = document.getElementById('login-gate');
+          var app = document.getElementById('app');
+          var text = (document.body && document.body.innerText || '').trim();
+          return JSON.stringify({len: text.length,
+            login: !!gate && !gate.classList.contains('hidden'),
+            app: !!app && !app.classList.contains('hidden')});
+        })();
+        """
+        webView.evaluateJavaScript(script) { [weak self] result, _ in
+            guard let self else { return }
+            let text = result as? String ?? ""
+            if text.contains("\"login\":true") || text.contains("\"app\":true") {
+                self.hideBoot()
+            } else if self.bootPending {
+                self.showBoot("页面内容为空。请检查服务器状态，或重新加载。")
+            }
+        }
     }
 
     func webView(
@@ -523,6 +670,7 @@ extension BioForgeViewController: WKNavigationDelegate {
         withError error: Error
     ) {
         guard !offlinePreview, !isCancellation(error) else { return }
+        showBoot("无法连接：\(error.localizedDescription)")
         showServerDialog(firstRun: false, error: "无法连接：\(error.localizedDescription)")
     }
 
@@ -532,6 +680,7 @@ extension BioForgeViewController: WKNavigationDelegate {
         withError error: Error
     ) {
         guard !offlinePreview, !isCancellation(error) else { return }
+        showBoot("无法连接：\(error.localizedDescription)")
         showServerDialog(firstRun: false, error: "无法连接：\(error.localizedDescription)")
     }
 

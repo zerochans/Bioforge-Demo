@@ -122,3 +122,9 @@ $PY scripts/literature_pipeline.py stats
 - 文献库仍是首选证据源；外部 API 只在本地证据不足时调用，并缓存 24 小时。
 - RAG 记录写入 `runtime/rag/rag.sqlite3`，包含证据、引用、图谱、核验、警告、审核和反馈。
 - 完整逻辑链、标签和限制见 `docs/KNOWLEDGE_RAG.md`；共现边不是因果或机制证明。
+
+## 3.4.0 未知术语与候选知识
+
+- 遇到未知术语时，仍先查本地 10,000 篇 OA/BM25 与图谱；证据不足才通过 RAG 外部回退查询 Europe PMC/OpenAlex 公共 OA 元数据。外部记录标注 `external_needs_review`，不自动升级为已验证。
+- 审核通过的 RAG 记录会生成 `runtime/knowledge_candidates/` Markdown/JSONL 候选（`training_use=not_training_data`），用于后续检索复核和人工阅读，不自动写入文献库、不自动微调模型。
+- 当前没有“抓取未知词论文后自动训练”的闭环；这是有意的安全边界：文献元数据、模型回答和模拟结果都不能替代实验标签。要用于监督训练，必须另有可追溯的实测数据、数据许可和人工审核。

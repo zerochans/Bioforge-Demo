@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.4.0 — 2026-11-05
+
+- 多用户：手机号验证码注册、PBKDF2 账户、停用/恢复、管理员用户列表、每用户助手/反馈/输入历史；未配置短信网关时验证码写入 `runtime/sms/outbox.jsonl`，不伪装真实短信。
+- 数据隔离：计算作业带 `owner`，非管理员只能看到自己的作业、结构预览/轨迹、模拟归档和训练候选；旧无主作业默认不再对其他用户可见。用户目录权限收紧为 `0700`。
+- 结果归档：完成的模拟作业复制到 `runtime/模拟/<时间>_<分子>_<作业>`，写入 `archive.json`；训练队列 `runtime/训练/iterations.jsonl` 只记录 `queued_for_review`，不把模拟输出当实验标签。
+- 下载与大结构：新增作业 JSON/CSV/全文件 ZIP 下载；PDB/PDBQT/GRO 预览去水、只取首模型/首帧、最多 80,000 原子；XTC 轨迹路径保持独立。
+- 人工审核候选：RAG 审核通过后写入 `runtime/knowledge_candidates/`（Markdown + JSONL），标记 `training_use=not_training_data`，只用于检索复核，不作为监督标签。
+- UI：注册弹窗、用户管理、输入历史、浮动 Ollama 助手、反馈、双指缩放、案例/资源折叠、作业层级和完整下载按钮；登录/工作台布局在 390×844 模拟视口验证。
+- 移动端：Android 原生启动页、空白检测/重试/服务器设置、`saveBase64` 与 `setPinchZoom`；iOS 增加同类启动页、二进制保存和缩放桥接。Android 3.4.0 APK 已构建；iOS 需 macOS/CI 重建。
+- 版本：后端/Web/Android/iOS 版本 3.4.0；Android versionCode 10；Service Worker `bioforge-v340-1`。
+- 测试：73 passed（2026-11-06 复测）；`node --check web/app.js` 与 `scripts/check_web.js` 通过。
+- Android APK：`dist/BioForgeStudio-3.4.0.apk`，370,287 bytes，SHA-256 `1bb9c7f9b30c073629591d1c6b80e9cff907b42f2d80e8835d88ba67006dd34c`，versionCode 10 / versionName 3.4.0，v2/v3 签名通过。
+- iOS：源码和 `ios/www` 已同步 3.4.0，但因当前主机无 macOS/Xcode 未构建；未推送/未触发 CI，也无新的签名或未签名 IPA。
+- 源码包：`dist/BioForgeStudio-3.4.0-source.zip`，1.7 MB，SHA-256 见同名 `.sha256`；排除 runtime、keystore、构建缓存。
+- 未做真机验收；空白屏根因仍未通过真实 WebView 日志确认。390×844 下的“登录卡右侧裁切”是 headless Chrome 最小 500 CSS px 的截图假象，不是已复现的响应式缺陷。
+
 ## 3.3.0 — 2026-11-04
 
 ### Added

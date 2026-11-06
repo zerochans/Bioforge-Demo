@@ -14,7 +14,7 @@ from typing import Any, TypedDict
 
 import httpx
 
-from . import data, literature, query_text, rag_store
+from . import data, knowledge_candidates, literature, query_text, rag_store
 
 try:
     from langchain_core.documents import Document
@@ -1034,7 +1034,19 @@ def review(run_id: str, action: str, reviewer: str = "", note: str = "", correct
     rag_store.add_feedback(run_id, reward, "human_review", note)
     _learn_from_record(record, reward)
     review_row["status"] = status
-    return {"run_id": run_id, "status": status, "review": review_row, "record": rag_store.get_run(run_id)}
+    candidate = None
+    if status == "approved":
+        try:
+            candidate = knowledge_candidates.capture_review(record, reviewer, action, note)
+        except Exception as exc:
+            candidate = {"error": str(exc)[:300]}
+    return {
+        "run_id": run_id,
+        "status": status,
+        "review": review_row,
+        "record": rag_store.get_run(run_id),
+        "knowledge_candidate": candidate,
+    }
 
 
 def add_feedback(run_id: str, reward: float, dimension: str = "overall", note: str = "") -> dict[str, Any]:

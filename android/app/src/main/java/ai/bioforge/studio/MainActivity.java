@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Base64;
 import android.text.InputType;
 import android.view.View;
 import android.view.ViewGroup;
@@ -21,6 +22,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -42,6 +44,10 @@ public class MainActivity extends Activity {
 
     private ValueCallback<Uri[]> filePathCallback;
     private WebView webView;
+    private FrameLayout rootView;
+    private LinearLayout bootOverlay;
+    private TextView bootStatus;
+    private boolean bootPending = true;
     private AlertDialog serverDialog;
     private EditText serverInput;
     private TextView serverStatus;
@@ -49,6 +55,7 @@ public class MainActivity extends Activity {
     private String pendingName = "bioforge-export.txt";
     private String pendingMime = "text/plain";
     private String pendingContent = "";
+    private byte[] pendingBytes = null;
     private boolean offlinePreview = false;
     private boolean serverDialogRequired = false;
 
@@ -241,14 +248,89 @@ public class MainActivity extends Activity {
         serverDialog.show();
     }
 
+    private void showBoot(String message) {
+        bootPending = true;
+        if (bootOverlay != null) {
+            bootOverlay.setVisibility(View.VISIBLE);
+        }
+        if (bootStatus != null) {
+            bootStatus.setText(message == null ? "" : message);
+        }
+    }
+
+    private void hideBoot() {
+        bootPending = false;
+        if (bootOverlay != null) {
+            bootOverlay.setVisibility(View.GONE);
+        }
+    }
+
     private void loadSavedServer() {
         String saved = savedServer();
         if (saved.isEmpty()) {
+            showBoot("请选择 BioForge 服务器地址");
             showServerDialog(true);
             return;
         }
+        showBoot("正在连接 " + saved + " …");
         webView.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
         webView.loadUrl(saved);
+    }
+
+    private void buildBootOverlay() {
+        bootOverlay = new LinearLayout(this);
+        bootOverlay.setOrientation(LinearLayout.VERTICAL);
+        bootOverlay.setGravity(android.view.Gravity.CENTER);
+        bootOverlay.setBackgroundColor(Color.parseColor("#F5F5F7"));
+        bootOverlay.setPadding(dp(28), dp(28), dp(28), dp(28));
+        bootOverlay.setClickable(true);
+
+        TextView logo = new TextView(this);
+        logo.setText("⚗");
+        logo.setTextSize(44);
+        logo.setTextColor(Color.parseColor("#0071E3"));
+        logo.setGravity(android.view.Gravity.CENTER);
+        bootOverlay.addView(logo);
+
+        TextView title = new TextView(this);
+        title.setText("BioForge Studio");
+        title.setTextSize(26);
+        title.setTextColor(Color.parseColor("#1D1D1F"));
+        title.setGravity(android.view.Gravity.CENTER);
+        title.setPadding(0, dp(8), 0, dp(2));
+        bootOverlay.addView(title);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("配方设计 · 在线证据 · 本地机制计算");
+        subtitle.setTextSize(13);
+        subtitle.setTextColor(Color.parseColor("#6B7280"));
+        subtitle.setGravity(android.view.Gravity.CENTER);
+        bootOverlay.addView(subtitle);
+
+        bootStatus = new TextView(this);
+        bootStatus.setText("正在启动…");
+        bootStatus.setTextSize(13);
+        bootStatus.setTextColor(Color.parseColor("#5B6472"));
+        bootStatus.setGravity(android.view.Gravity.CENTER);
+        bootStatus.setPadding(0, dp(18), 0, dp(14));
+        bootOverlay.addView(bootStatus);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(android.view.Gravity.CENTER);
+        Button retry = new Button(this);
+        retry.setText("重新加载");
+        retry.setAllCaps(false);
+        retry.setOnClickListener(v -> loadSavedServer());
+        actions.addView(retry);
+        Button settings = new Button(this);
+        settings.setText("服务器设置");
+        settings.setAllCaps(false);
+        settings.setOnClickListener(v -> showServerDialog(false));
+        LinearLayout.LayoutParams settingsParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        settingsParams.leftMargin = dp(8);
+        actions.addView(settings, settingsParams);
+        bootOverlay.addView(actions);
     }
 
     @Override
@@ -323,6 +405,7 @@ public class MainActivity extends Activity {
                 if (request.isForMainFrame() && !offlinePreview) {
                     String failed = request.getUrl().toString();
                     if (failed.startsWith("http://") || failed.startsWith("https://")) {
+                        showBoot("无法加载页面：" + (error.getDescription() == null ? "网络错误" : error.getDescription()));
                         showServerDialog(false);
                     }
                 }
@@ -340,10 +423,28 @@ public class MainActivity extends Activity {
                 if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) {
                     offlinePreview = false;
                 }
+                view.evaluateJavascript(
+                        "(function(){var gate=document.getElementById('login-gate');var app=document.getElementById('app');" +
+                        "var text=(document.body&&document.body.innerText||'').trim();" +
+                        "return JSON.stringify({len:text.length,login:!!gate&&!gate.classList.contains('hidden')," +
+                        "app:!!app&&!app.classList.contains('hidden'),boot:!!document.getElementById('bioforge-boot-error')});})()",
+                        value -> {
+                            String raw = value == null ? "" : value.replace("\\", "");
+                            boolean ready = raw.contains("\"login\":true") || raw.contains("\"app\":true");
+                            if (ready) {
+                                hideBoot();
+                            } else if (bootPending) {
+                                showBoot("页面内容为空。请检查服务器状态，或重新加载。");
+                            }
+                        });
             }
         });
 
-        setContentView(webView);
+        rootView = new FrameLayout(this);
+        rootView.addView(webView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        buildBootOverlay();
+        rootView.addView(bootOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(rootView);
         loadSavedServer();
     }
 
@@ -361,6 +462,7 @@ public class MainActivity extends Activity {
             pendingName = name;
             pendingMime = type;
             pendingContent = content == null ? "" : content;
+            pendingBytes = null;
             runOnUiThread(() -> {
                 try {
                     Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -371,6 +473,44 @@ public class MainActivity extends Activity {
                 } catch (Exception exc) {
                     Toast.makeText(MainActivity.this, "无法打开保存对话框", Toast.LENGTH_SHORT).show();
                 }
+            });
+        }
+
+        @JavascriptInterface
+        public void saveBase64(String filename, String mime, String content) {
+            String name = filename == null ? "bioforge-export.bin" : filename.replaceAll("[\\\\/:*?\"<>|]", "_");
+            if (name.length() > 140) {
+                name = name.substring(name.length() - 140);
+            }
+            try {
+                pendingBytes = Base64.decode(content == null ? "" : content, Base64.DEFAULT);
+            } catch (Exception exc) {
+                runOnUiThread(() -> Toast.makeText(MainActivity.this, "文件解码失败", Toast.LENGTH_SHORT).show());
+                return;
+            }
+            pendingName = name;
+            pendingMime = mime == null ? "application/octet-stream" : mime;
+            pendingContent = "";
+            runOnUiThread(() -> {
+                try {
+                    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType(pendingMime);
+                    intent.putExtra(Intent.EXTRA_TITLE, pendingName);
+                    startActivityForResult(intent, REQ_SAVE);
+                } catch (Exception exc) {
+                    Toast.makeText(MainActivity.this, "无法打开保存对话框", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setPinchZoom(final boolean enabled) {
+            runOnUiThread(() -> {
+                WebSettings settings = webView.getSettings();
+                settings.setSupportZoom(enabled);
+                settings.setBuiltInZoomControls(enabled);
+                settings.setDisplayZoomControls(false);
             });
         }
 
@@ -404,7 +544,11 @@ public class MainActivity extends Activity {
         if (requestCode == REQ_SAVE && resultCode == RESULT_OK && data != null && data.getData() != null) {
             try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
                 if (out != null) {
-                    out.write(pendingContent.getBytes(StandardCharsets.UTF_8));
+                    if (pendingBytes != null) {
+                        out.write(pendingBytes);
+                    } else {
+                        out.write(pendingContent.getBytes(StandardCharsets.UTF_8));
+                    }
                     out.flush();
                     Toast.makeText(this, "已保存 " + pendingName, Toast.LENGTH_SHORT).show();
                 }
@@ -412,6 +556,7 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "保存失败：" + exc.getMessage(), Toast.LENGTH_SHORT).show();
             } finally {
                 pendingContent = "";
+                pendingBytes = null;
             }
         }
     }

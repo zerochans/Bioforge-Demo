@@ -18,7 +18,7 @@ BioForge Studio 3.4.0 在 3.3.0 的 LangGraph RAG + 人工审核基础上，新�
 - **下载与 3D 稳定性**：作业支持 JSON/CSV/全文件 ZIP；PDB/PDBQT/GRO 预览去水、首帧/首模型、最多 80,000 原子，降低大结构卡死风险。
 - **审核知识候选**：RAG approve 后生成 Markdown + JSONL 候选（`runtime/knowledge_candidates/`），记录审核人、引用、警告和 `training_use=not_training_data`；新增 `/api/v3/knowledge/candidates`。
 - **移动端兜底**：Android/iOS 增加原生启动页、空白检测、重试、服务器设置、`saveBase64`/`setPinchZoom`；Android 3.4.0 APK 已构建，iOS 仍需 macOS/CI。
-- **UI**：注册弹窗、用户管理、输入历史、浮动助手、反馈、双指缩放、案例/资源折叠、作业层级与下载按钮；390×844 Chrome 模拟视口无启动错误。
+- **UI**：注册弹窗、用户管理、输入历史、浮动助手、反馈、双指缩放、案例/资源折叠、作业层级与下载按钮；390×844 Chrome 模拟视口无启动错误；Android 14 AOSP ATD 模拟器真实 WebView 已验证启动、登录、注册、设置和助手，0 JS 异常。
 - **测试**：73 passed；覆盖注册/反馈/输入脱敏/停用、作业隔离、模拟归档幂等、审核候选。APK versionCode 10，SW `bioforge-v340-1`。
 
 ## v3.3.0 重点

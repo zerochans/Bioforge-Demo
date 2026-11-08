@@ -304,3 +304,11 @@
 - 前端补齐注册/用户管理/输入历史/浮动助手/反馈/缩放/折叠/作业下载；Android/iOS 增加启动覆盖层、空白检测、`saveBase64`、`setPinchZoom`。
 - 测试 73 passed；APK `370,287` bytes，SHA-256 `1bb9c7f9b30c073629591d1c6b80e9cff907b42f2d80e8835d88ba67006dd34c`，v2/v3 签名通过。
 - 390×844 CDP 验证登录/注册/助手/设置；确认先前截图裁切由 headless Chrome 最小布局宽度造成。未做真机验收，未推送 iOS CI；无新 IPA。
+
+
+## 2026-11-06 · Android 14 模拟器 WebView 验收与 3.4.0 收尾
+
+- 安装 Android 14 AOSP ATD x86_64 模拟器，使用 3.4.0 APK 在真实 WebView（Chrome 113）完成启动、`10.0.2.2:8010` 服务器连接、管理员登录、手机号注册（本地 outbox 验证码）、设置页、管理员用户列表和助手弹窗验证；412×866 CSS，0 JS 异常，真实 WebView 中未复现空白屏。
+- 注册测试用户与短信 outbox 记录已清理；ATD 镜像不含 DocumentsUI，`saveBase64` 桥接调用不崩溃但无法完成系统文件选择器验收。
+- 收紧训练候选/轨迹所有权过滤并将用户目录权限设为 0700；新增对应隔离测试。全量 73 passed。
+- 本地 Git 提交 `Release BioForge Studio 3.4.0 with multi-user isolation`；GitHub 推送因当前主机缺少可用 SSH key/PAT 未完成，iOS 3.4.0 CI 未触发。

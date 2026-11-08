@@ -37,7 +37,7 @@ BioForge Studio 是**假设生成与排序工具**，不是测量仪器、法规
 
 ## 环境限制
 
-- 当前机器磁盘约 15 GB 可用；Android SDK 已占约 458 MB，未安装模拟器。
+- 当前机器磁盘空间紧张；为完成 WebView 验收曾临时安装 Android 14 AOSP ATD 模拟器（约 8.2 GB），验证后系统镜像和 AVD 已清理。物理 Android/iOS 设备未接入。
 - PySCF/OpenMM 为可选依赖；未安装时相关接口明确返回 unavailable。
 - 离线 Web 在 `file://` 下可能无法使用 Service Worker；APK 不依赖 Service Worker。
 - FPbase 在构建环境返回 403，未使用其数据；蛋白参数来自 UniProt/文献策展。
@@ -93,7 +93,7 @@ BioForge Studio 是**假设生成与排序工具**，不是测量仪器、法规
 4. **文献库不是系统综述。** 标签来自关键词规则，检索是 BM25；没有 PRISMA、人工筛查、偏倚评估或向量语义检索。
 5. **全文覆盖很低。** 当前 10,000 篇元数据只有 12 篇全文 Markdown；Europe PMC PDF 端点返回 403/Cloudflare，全文主要来自 JATS XML。
 6. **磁盘不足。** `/media/h3c/Win11Pro X64` 仅约 1.2 GB 可用，不能批量下载上万 PDF；文献库约 157 MB。
-7. **未做真机验收。** 本机无 Android 设备/AVD；APK 首启配置、LAN WebView 登录和设置重开只在代码/构建层验证。
+7. **未做物理真机验收。** 已用 Android 14 AOSP ATD x86_64 模拟器真实 WebView 验证 APK 首启、服务器连接、登录、注册、设置和助手；但没有物理 Android/iOS 设备，ATD 缺少 DocumentsUI，原生文件保存选择器、真实短信和 iOS 构建/真机仍未验收。
 8. **计算仍不是生产级。** 刚性受体对接、短 MD、配体单点 QM 只能做排序/假设生成；参数可调不等于结果已被实验校准。
 9. **运行指纹不是结果证书。** 指纹只证明目标+参数相同，不证明数值可逐位复现，也不证明科学正确。
 
@@ -152,5 +152,5 @@ BioForge Studio 是**假设生成与排序工具**，不是测量仪器、法规
 - 计算作业隔离只覆盖 API 可见性；服务器文件系统管理员仍可读取所有 runtime 数据。
 - `runtime/训练/iterations.jsonl` 是**候选队列**，不是已训练模型；模拟输出、文献元数据和 RAG 回答都不能当作实验标签。
 - 3D 预览会去水、截断到首帧/首模型和 80,000 原子，因此不能用于完整轨迹或溶剂分析；完整文件仍可下载。
-- Android/iOS 启动覆盖层能显示网络/空白错误，但不能替代真实设备 WebView 日志；本次仍未做真机验收，空白屏根因未最终确认。
+- Android/iOS 启动覆盖层能显示网络/空白错误；Android 14 ATD 模拟器真实 WebView 已验证登录/注册/设置/助手且未复现空白屏，但没有物理设备日志，空白屏根因仍未最终确认。
 - 390×844 的 headless Chrome 检查只验证 Web 布局；headless Chrome 的最小 500 CSS px 会导致截图裁切假象，不能据此判断真机裁切。

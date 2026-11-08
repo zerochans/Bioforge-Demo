@@ -11,9 +11,10 @@
 | 测试 | 73 passed；`node --check` 与离线 Web 检查通过 |
 | 源码包 | `dist/BioForgeStudio-3.4.0-source.zip`，1.7 MB，SHA-256 见同名 `.sha256`；已排除 runtime/密钥/构建缓存 |
 | iOS | 源码/Xcode 工程/`ios/www` 已同步 3.4.0，CURRENT_PROJECT_VERSION 10；当前无 macOS/Xcode，未构建/未发布新 IPA |
-| 真机 | 未做 Android/iOS 真机验收；空白屏根因仍未通过真实 WebView 日志确认 |
+| 真机/模拟器 | Android 14 AOSP ATD x86_64 模拟器真实 WebView 已验证启动、登录、注册、设置、管理员列表和助手，0 JS 异常；未做物理真机。Android DocumentsUI 文件保存未完成（ATD 镜像不含 DocumentsUI） |
+| 外部待办 | 真实短信网关、物理 Android/iOS 真机、iOS 3.4.0 CI/IPA |
 
-验证摘要：CDP 390×844 视口下登录卡 `x=24,w=342`、`bodyScroll=390`，无启动错误；注册弹窗、登录、设置页用户列表、助手弹窗均能打开。登录卡“右侧裁切”是 headless Chrome 最小 500 CSS px 的截图假象，不是已复现缺陷。
+验证摘要：CDP 390×844 视口下登录卡 `x=24,w=342`、`bodyScroll=390`，无启动错误；注册弹窗、登录、设置页用户列表、助手弹窗均能打开。Android 14 ATD WebView 412×866 CSS 下同样完成登录/注册/设置/助手；真实 WebView 中未复现空白屏。登录卡“右侧裁切”是 headless Chrome 最小 500 CSS px 的截图假象，不是已复现缺陷。
 
 
 ## 3.3.0 增量交付（2026-11-04，APK 构建于 11-03）

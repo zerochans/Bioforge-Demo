@@ -145,5 +145,5 @@ curl -fsS http://127.0.0.1:8010/api/v3/rag/status
 
 - 新增用户目录：`runtime/users/<slug>/{assistant,feedback,inputs,simulations,training}`；手机挑战/outbox：`runtime/sms/`；模拟归档：`runtime/模拟/`；训练候选日志：`runtime/训练/iterations.jsonl`；审核候选：`runtime/knowledge_candidates/`。
 - 升级后需重启 8010 服务以加载新的 `app_v3.py`、账户和下载/归档逻辑；仅替换静态 Web 文件不会生效后端接口。
-- 已构建 APK：`dist/BioForgeStudio-3.4.0.apk`（versionCode 10，370,287 bytes，SHA-256 `1bb9c7f9b30c073629591d1c6b80e9cff907b42f2d80e8835d88ba67006dd34c`）。iOS 源码已同步但当前主机无 macOS/Xcode，未构建新 IPA。
+- 已构建 APK：`dist/BioForgeStudio-3.4.0.apk`（versionCode 10，370,287 bytes，SHA-256 `1bb9c7f9b30c073629591d1c6b80e9cff907b42f2d80e8835d88ba67006dd34c`）。iOS 未签名 IPA 已由 CI 发布：650,060 bytes，SHA-256 `ccd2cb867d00898639c5ab95b3595646c1426906321238fa2f8ee44bdbc2357c`；需重签后才能安装。
 - 生产环境仍必须配置 HTTPS、修改默认管理员密码、限制 8010 访问并备份 `runtime/`；如需真实短信验证，配置 `BIOFORGE_SMS_WEBHOOK` 并核验供应商签名/频率限制。

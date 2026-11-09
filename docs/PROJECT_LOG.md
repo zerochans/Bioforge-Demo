@@ -311,4 +311,6 @@
 - 安装 Android 14 AOSP ATD x86_64 模拟器，使用 3.4.0 APK 在真实 WebView（Chrome 113）完成启动、`10.0.2.2:8010` 服务器连接、管理员登录、手机号注册（本地 outbox 验证码）、设置页、管理员用户列表和助手弹窗验证；412×866 CSS，0 JS 异常，真实 WebView 中未复现空白屏。
 - 注册测试用户与短信 outbox 记录已清理；ATD 镜像不含 DocumentsUI，`saveBase64` 桥接调用不崩溃但无法完成系统文件选择器验收。
 - 收紧训练候选/轨迹所有权过滤并将用户目录权限设为 0700；新增对应隔离测试。全量 73 passed。
-- 本地 Git 提交 `Release BioForge Studio 3.4.0 with multi-user isolation`；GitHub 推送因当前主机缺少可用 SSH key/PAT 未完成，iOS 3.4.0 CI 未触发。
+- 本地 Git 提交 `Release BioForge Studio 3.4.0 with multi-user isolation` 与 `Record Android 14 WebView validation for 3.4.0`；SSH key 加入 GitHub 后推送至 `47b86ea`。
+- iOS 3.4.0 CI run [42540595727](https://github.com/zerochans/Bioforge-Demo/actions/runs/42540595727) 成功，artifact `13641271914` 647,164 bytes；Release [ios-unsigned-3.4.0](https://github.com/zerochans/Bioforge-Demo/releases/tag/ios-unsigned-3.4.0) 已发布未签名 IPA 650,060 bytes，SHA-256 `ccd2cb867d00898639c5ab95b3595646c1426906321238fa2f8ee44bdbc2357c`，已本地下载校验 arm64 / 3.4.0 (10) / SW v340-1 / 无签名。
+- 剩余外部事项：真实短信网关、物理 Android/iOS 真机、iOS 重签安装；不再有 3.4.0 CI/IPA 缺口。

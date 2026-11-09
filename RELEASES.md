@@ -13,9 +13,9 @@
 - 审核候选：RAG approve 后写 `runtime/knowledge_candidates/`，标记 `training_use=not_training_data`；新增 `/api/v3/knowledge/candidates`。
 - 移动端：Android/iOS 启动覆盖层、空白检测、重试、服务器设置、`saveBase64`、`setPinchZoom`。
 - 构建：Android APK `dist/BioForgeStudio-3.4.0.apk`，370,287 bytes，SHA-256 `1bb9c7f9b30c073629591d1c6b80e9cff907b42f2d80e8835d88ba67006dd34c`，versionCode 10 / versionName 3.4.0，v2/v3 签名通过；SW `bioforge-v340-1`。
-- iOS：源码/Xcode 工程/`ios/www` 已同步 3.4.0/build 10；当前无 macOS/Xcode，未构建、未推送 CI、无新 IPA。历史 3.3.0 IPA 仍可下载。
+- iOS：源码/Xcode 工程/`ios/www` 已同步 3.4.0/build 10；CI run [42540595727](https://github.com/zerochans/Bioforge-Demo/actions/runs/42540595727) 成功，发布未签名 IPA [ios-unsigned-3.4.0](https://github.com/zerochans/Bioforge-Demo/releases/tag/ios-unsigned-3.4.0)：650,060 bytes，SHA-256 `ccd2cb867d00898639c5ab95b3595646c1426906321238fa2f8ee44bdbc2357c`，arm64，Bundle ID `ai.bioforge.studio`，版本 3.4.0 (10)，无 provisioning/code signature。
 - 验证：73 passed；`node --check web/app.js`、`node scripts/check_web.js` 通过；390×844 CDP 布局/注册/登录/设置/助手 smoke 通过；Android 14 AOSP ATD x86_64 模拟器真实 WebView（Chrome 113）完成启动、登录、注册（本地 outbox）、设置、管理员列表和助手验证，0 JS 异常。
-- 未做：Android/iOS 物理真机验收、真实短信网关验证、Android DocumentsUI 文件保存（ATD 镜像不含该组件）、iOS 3.4.0 CI/IPA。真实 WebView 中未复现空白屏；物理设备日志仍需外部环境。
+- 未做：Android/iOS 物理真机验收、真实短信网关验证、Android DocumentsUI 文件保存（ATD 镜像不含该组件）。真实 WebView 中未复现空白屏；物理设备日志仍需外部环境。
 
 ## v3.3.0 — 2026-11-04
 

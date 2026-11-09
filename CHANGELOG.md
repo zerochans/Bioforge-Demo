@@ -8,13 +8,13 @@
 - 下载与大结构：新增作业 JSON/CSV/全文件 ZIP 下载；PDB/PDBQT/GRO 预览去水、只取首模型/首帧、最多 80,000 原子；XTC 轨迹路径保持独立。
 - 人工审核候选：RAG 审核通过后写入 `runtime/knowledge_candidates/`（Markdown + JSONL），标记 `training_use=not_training_data`，只用于检索复核，不作为监督标签。
 - UI：注册弹窗、用户管理、输入历史、浮动 Ollama 助手、反馈、双指缩放、案例/资源折叠、作业层级和完整下载按钮；登录/工作台布局在 390×844 模拟视口验证，并在 Android 14 AOSP ATD 模拟器真实 WebView 完成启动、登录、注册、设置和助手验证。
-- 移动端：Android 原生启动页、空白检测/重试/服务器设置、`saveBase64` 与 `setPinchZoom`；iOS 增加同类启动页、二进制保存和缩放桥接。Android 3.4.0 APK 已构建；iOS 需 macOS/CI 重建。
+- 移动端：Android 原生启动页、空白检测/重试/服务器设置、`saveBase64` 与 `setPinchZoom`；iOS 增加同类启动页、二进制保存和缩放桥接。Android 3.4.0 APK 与 iOS 3.4.0 未签名 IPA 均已构建。
 - 版本：后端/Web/Android/iOS 版本 3.4.0；Android versionCode 10；Service Worker `bioforge-v340-1`。
 - 测试：73 passed（2026-11-06 复测）；`node --check web/app.js` 与 `scripts/check_web.js` 通过。
 - Android APK：`dist/BioForgeStudio-3.4.0.apk`，370,287 bytes，SHA-256 `1bb9c7f9b30c073629591d1c6b80e9cff907b42f2d80e8835d88ba67006dd34c`，versionCode 10 / versionName 3.4.0，v2/v3 签名通过。
-- iOS：源码和 `ios/www` 已同步 3.4.0，但因当前主机无 macOS/Xcode 未构建；未推送/未触发 CI，也无新的签名或未签名 IPA。
+- iOS：源码和 `ios/www` 已同步 3.4.0；推送 `47b86ea` 触发 GitHub Actions run [42540595727](https://github.com/zerochans/Bioforge-Demo/actions/runs/42540595727)，macOS 构建成功并发布未签名 IPA [ios-unsigned-3.4.0](https://github.com/zerochans/Bioforge-Demo/releases/tag/ios-unsigned-3.4.0)：650,060 bytes，SHA-256 `ccd2cb867d00898639c5ab95b3595646c1426906321238fa2f8ee44bdbc2357c`，arm64，Bundle ID `ai.bioforge.studio`，版本 3.4.0 (10)，iOS 15.0+，SW `bioforge-v340-1`，无 provisioning/code signature。
 - 源码包：`dist/BioForgeStudio-3.4.0-source.zip`，1.7 MB，SHA-256 见同名 `.sha256`；排除 runtime、keystore、构建缓存。
-- 未做**物理真机**验收；Android 14 AOSP ATD x86_64 模拟器真实 WebView（UA Android 14 / wv Chrome 113，412×866 CSS）已验证启动、服务器连接、登录、注册（本地 outbox 验证码）、设置和管理员列表、助手弹窗，0 JS 异常；真实 WebView 中未复现空白屏。ATD 缺少 DocumentsUI，原生“保存到文件”选择器未能完成；真实短信网关和 iOS 构建/真机仍待外部环境。390×844 下的“登录卡右侧裁切”是 headless Chrome 最小 500 CSS px 的截图假象，不是已复现的响应式缺陷。
+- 未做**物理真机**验收；Android 14 AOSP ATD x86_64 模拟器真实 WebView（UA Android 14 / wv Chrome 113，412×866 CSS）已验证启动、服务器连接、登录、注册（本地 outbox 验证码）、设置和管理员列表、助手弹窗，0 JS 异常；真实 WebView 中未复现空白屏。ATD 缺少 DocumentsUI，原生“保存到文件”选择器未能完成；真实短信网关和 iOS 物理真机仍待外部环境。390×844 下的“登录卡右侧裁切”是 headless Chrome 最小 500 CSS px 的截图假象，不是已复现的响应式缺陷。
 
 ## 3.3.0 — 2026-11-04
 

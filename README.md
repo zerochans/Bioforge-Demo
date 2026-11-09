@@ -2,7 +2,7 @@
 
 GitHub 仓库：<https://github.com/zerochans/Bioforge-Demo>  
 iOS CI：[![Build iOS unsigned IPA](https://github.com/zerochans/Bioforge-Demo/actions/workflows/build-ios-unsigned.yml/badge.svg)](https://github.com/zerochans/Bioforge-Demo/actions/workflows/build-ios-unsigned.yml)  
-3.4.0 当前构建：Android APK `dist/BioForgeStudio-3.4.0.apk`（versionCode 10，370,287 bytes，SHA-256 `1bb9c7f9b30c073629591d1c6b80e9cff907b42f2d80e8835d88ba67006dd34c`）；iOS 源码/`ios/www` 已同步 3.4.0，但当前主机无 macOS/Xcode，尚未生成新的未签名 IPA。3.3.0 未签名 IPA 仍可下载（639,818 bytes，SHA-256 `61b17723935dbd30a99b9c26e77fc74759ae051c9529ebbd1edfb644ac198b10`，[下载](https://github.com/zerochans/Bioforge-Demo/releases/download/ios-unsigned-3.3.0/BioForgeStudio-3.3.0-unsigned.ipa) · [run](https://github.com/zerochans/Bioforge-Demo/actions/runs/41762199614)）。
+3.4.0 当前构建：Android APK `dist/BioForgeStudio-3.4.0.apk`（versionCode 10，370,287 bytes，SHA-256 `1bb9c7f9b30c073629591d1c6b80e9cff907b42f2d80e8835d88ba67006dd34c`）；iOS 未签名 IPA [BioForgeStudio-3.4.0-unsigned.ipa](https://github.com/zerochans/Bioforge-Demo/releases/download/ios-unsigned-3.4.0/BioForgeStudio-3.4.0-unsigned.ipa)（650,060 bytes，SHA-256 `ccd2cb867d00898639c5ab95b3595646c1426906321238fa2f8ee44bdbc2357c`，[Release](https://github.com/zerochans/Bioforge-Demo/releases/tag/ios-unsigned-3.4.0) · [run](https://github.com/zerochans/Bioforge-Demo/actions/runs/42540595727)）。未签名 IPA 需重签后安装；3.3.0/3.2.2 历史 IPA 仍保留。
 
 把一个产品目标，变成**一组可比较、可追溯、可计算**的食品配方或生物设计方案，并把配方/工艺实验数据接成**训练 → 不确定性 → 贝叶斯优化 → 实测回灌**的本地闭环。
 
@@ -17,7 +17,7 @@ BioForge Studio 3.4.0 在 3.3.0 的 LangGraph RAG + 人工审核基础上，新�
 - **结果归档**：完成的模拟作业自动复制到 `runtime/模拟/` 并写 `archive.json`；`runtime/训练/iterations.jsonl` 只排队 `queued_for_review`，不把模拟/文献值当作实验真值。
 - **下载与 3D 稳定性**：作业支持 JSON/CSV/全文件 ZIP；PDB/PDBQT/GRO 预览去水、首帧/首模型、最多 80,000 原子，降低大结构卡死风险。
 - **审核知识候选**：RAG approve 后生成 Markdown + JSONL 候选（`runtime/knowledge_candidates/`），记录审核人、引用、警告和 `training_use=not_training_data`；新增 `/api/v3/knowledge/candidates`。
-- **移动端兜底**：Android/iOS 增加原生启动页、空白检测、重试、服务器设置、`saveBase64`/`setPinchZoom`；Android 3.4.0 APK 已构建，iOS 仍需 macOS/CI。
+- **移动端兜底**：Android/iOS 增加原生启动页、空白检测、重试、服务器设置、`saveBase64`/`setPinchZoom`；Android 3.4.0 APK 与 iOS 3.4.0 未签名 IPA 均已构建，iOS 真机安装需重签。
 - **UI**：注册弹窗、用户管理、输入历史、浮动助手、反馈、双指缩放、案例/资源折叠、作业层级与下载按钮；390×844 Chrome 模拟视口无启动错误；Android 14 AOSP ATD 模拟器真实 WebView 已验证启动、登录、注册、设置和助手，0 JS 异常。
 - **测试**：73 passed；覆盖注册/反馈/输入脱敏/停用、作业隔离、模拟归档幂等、审核候选。APK versionCode 10，SW `bioforge-v340-1`。
 
@@ -88,7 +88,7 @@ BioForge Studio 3.4.0 在 3.3.0 的 LangGraph RAG + 人工审核基础上，新�
 | 交付物 | 路径 |
 |---|---|
 | Android APK 3.4.0 | `dist/BioForgeStudio-3.4.0.apk`（370,287 bytes；SHA-256 `1bb9c7f9b30c073629591d1c6b80e9cff907b42f2d80e8835d88ba67006dd34c`） |
-| iOS 工程 3.4.0 | `ios/BioForgeStudio.xcodeproj`（WKWebView 壳；源码/Web 已同步，待 macOS/CI 构建） |
+| iOS 3.4.0 工程/IPA | `ios/BioForgeStudio.xcodeproj`（WKWebView 壳）；未签名 IPA [BioForgeStudio-3.4.0-unsigned.ipa](https://github.com/zerochans/Bioforge-Demo/releases/download/ios-unsigned-3.4.0/BioForgeStudio-3.4.0-unsigned.ipa)（650,060 bytes，SHA-256 `ccd2cb867d00898639c5ab95b3595646c1426906321238fa2f8ee44bdbc2357c`） |
 | 3.4.0 源码包 | `dist/BioForgeStudio-3.4.0-source.zip`（1.7 MB，SHA-256 见同名 `.sha256`） |
 | Web / PWA 3.4.0 | `web/index.html` |
 | FastAPI 3.4.0（端口 8010） | `backend/app_v3.py` |
@@ -187,16 +187,16 @@ APK 内置 v3 静态壳作为断网提示页；配方设计、在线证据、机
 open ios/BioForgeStudio.xcodeproj
 ```
 
-iOS 壳是 WKWebView 客户端，首次启动填写服务器地址并请求 `/api/health`；模拟器默认 `http://127.0.0.1:8010/`，真机填写局域网地址。需要在 macOS + Xcode 中选择自己的 Team 才能真机运行或归档；当前没有已签名 `.ipa`。完整说明和验收清单见 `ios/README.md`。
+iOS 壳是 WKWebView 客户端，首次启动填写服务器地址并请求 `/api/health`；模拟器默认 `http://127.0.0.1:8010/`，真机填写局域网地址。当前 3.4.0 已有 CI 构建的未签名 IPA，可直接下载后重签；签名安装仍需自己的 Apple Team。完整说明和验收清单见 `ios/README.md`。
 
 也可以让 GitHub Actions 的 macOS runner 构建未签名 IPA：
 
 1. 打开 <https://github.com/zerochans/Bioforge-Demo/actions/workflows/build-ios-unsigned.yml>。
 2. 点击 **Run workflow**。
-3. 直接下载未签名 IPA：[BioForgeStudio-3.2.2-unsigned.ipa](https://github.com/zerochans/Bioforge-Demo/releases/download/ios-unsigned-3.2.2/BioForgeStudio-3.2.2-unsigned.ipa)（634,728 bytes，SHA-256 `d7186d551cff597d8f913883103674eb1ce2c71e302e80b19cb0091792e5964d`）；也可从 [run #3](https://github.com/zerochans/Bioforge-Demo/actions/runs/41572031544) 下载 artifact。
+3. 直接下载未签名 IPA：[BioForgeStudio-3.4.0-unsigned.ipa](https://github.com/zerochans/Bioforge-Demo/releases/download/ios-unsigned-3.4.0/BioForgeStudio-3.4.0-unsigned.ipa)（650,060 bytes，SHA-256 `ccd2cb867d00898639c5ab95b3595646c1426906321238fa2f8ee44bdbc2357c`）；也可从 [run 42540595727](https://github.com/zerochans/Bioforge-Demo/actions/runs/42540595727) 下载 artifact。
 4. 用 Sideloadly/AltStore + 自己的 Apple ID 重签安装；正式分发需要 Apple Developer 证书/描述文件。
 
-未签名 IPA 不能直接安装；workflow 不包含任何 Apple 私钥或证书。IPA 已校验为 arm64、Bundle ID `ai.bioforge.studio`、版本 3.2.2 (8)、内含 shell-13，且无 `embedded.mobileprovision`/`_CodeSignature`。Release：[https://github.com/zerochans/Bioforge-Demo/releases/tag/ios-unsigned-3.2.2](https://github.com/zerochans/Bioforge-Demo/releases/tag/ios-unsigned-3.2.2)。
+未签名 IPA 不能直接安装；workflow 不包含任何 Apple 私钥或证书。3.4.0 IPA 已校验为 arm64、Bundle ID `ai.bioforge.studio`、版本 3.4.0 (10)、iOS 15.0+、SW `bioforge-v340-1`，且无 `embedded.mobileprovision`/`_CodeSignature`。Release：[https://github.com/zerochans/Bioforge-Demo/releases/tag/ios-unsigned-3.4.0](https://github.com/zerochans/Bioforge-Demo/releases/tag/ios-unsigned-3.4.0)。
 
 ## Model Lab
 

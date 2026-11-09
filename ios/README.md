@@ -8,7 +8,7 @@ CI：<https://github.com/zerochans/Bioforge-Demo/actions/workflows/build-ios-uns
 ## 状态（3.4.0）
 
 - 工程版本已升到 3.4.0（CURRENT_PROJECT_VERSION 10）；Web 资源已通过 `scripts/sync_ios_web.sh` 同步，SW 为 `bioforge-v340-1`。
-- 3.4.0 新增原生启动页/空白检测/重试、`saveBase64` 二进制导出和 `setPinchZoom`；源码已同步，但当前主机无 macOS/Xcode，未构建新 IPA，也未触发 CI。历史 3.3.0 未签名 IPA 仍为 639,818 bytes，SHA-256 `61b17723935dbd30a99b9c26e77fc74759ae051c9529ebbd1edfb644ac198b10`。
+- 3.4.0 新增原生启动页/空白检测/重试、`saveBase64` 二进制导出和 `setPinchZoom`；CI run [42540595727](https://github.com/zerochans/Bioforge-Demo/actions/runs/42540595727) 已成功构建并发布未签名 IPA：650,060 bytes，SHA-256 `ccd2cb867d00898639c5ab95b3595646c1426906321238fa2f8ee44bdbc2357c`，版本 3.4.0 (10)，SW `bioforge-v340-1`。
 - 上一版 3.2.2 未签名 Release IPA 仍保留：634,728 bytes，SHA-256 `d7186d551cff597d8f913883103674eb1ce2c71e302e80b19cb0091792e5964d`；[run #3](https://github.com/zerochans/Bioforge-Demo/actions/runs/41572031544)。它**未做真机或模拟器验收**。
 - Linux 无法完成 iOS 编译和签名；必须使用 macOS、Xcode 和 Apple 签名凭据。
 - 不能把“工程存在”“CI 成功”或“未签名 artifact”表述为“已安装”或“已上架”。
@@ -110,10 +110,10 @@ xcodebuild \
 1. 打开仓库的 **Actions** 页面。
 2. 选择 **Build iOS unsigned IPA**。
 3. 点击 **Run workflow**，等待 macOS runner 完成。
-4. 3.3.0 构建完成后，下载对应 Release IPA `BioForgeStudio-3.3.0-unsigned.ipa`；上一版仍可从 [ios-unsigned-3.2.2](https://github.com/zerochans/Bioforge-Demo/releases/tag/ios-unsigned-3.2.2) 获取。
-5. Release 附带 `.sha256`；当前文件 SHA-256 为 `d7186d551cff597d8f913883103674eb1ce2c71e302e80b19cb0091792e5964d`。
+4. 构建完成后，下载 3.4.0 Release IPA：[BioForgeStudio-3.4.0-unsigned.ipa](https://github.com/zerochans/Bioforge-Demo/releases/download/ios-unsigned-3.4.0/BioForgeStudio-3.4.0-unsigned.ipa)。
+5. Release 附带 `.sha256`；当前文件 SHA-256 为 `ccd2cb867d00898639c5ab95b3595646c1426906321238fa2f8ee44bdbc2357c`。
 
-3.2.2 最新运行：[41572031544](https://github.com/zerochans/Bioforge-Demo/actions/runs/41572031544)，macOS job 成功；Release：[ios-unsigned-3.2.2](https://github.com/zerochans/Bioforge-Demo/releases/tag/ios-unsigned-3.2.2)。3.3.0 运行：[41762199614](https://github.com/zerochans/Bioforge-Demo/actions/runs/41762199614)，macOS job 成功；Release：[ios-unsigned-3.3.0](https://github.com/zerochans/Bioforge-Demo/releases/tag/ios-unsigned-3.3.0)。
+3.4.0 最新运行：[42540595727](https://github.com/zerochans/Bioforge-Demo/actions/runs/42540595727)，macOS job 成功；Release：[ios-unsigned-3.4.0](https://github.com/zerochans/Bioforge-Demo/releases/tag/ios-unsigned-3.4.0)。历史 3.3.0/3.2.2 IPA 仍保留。
 
 workflow 使用 `macos-15`，执行 `xcodebuild` 的 Release device build，关闭代码签名，然后把 `.app` 打成 `Payload/*.app` 的未签名 IPA。
 

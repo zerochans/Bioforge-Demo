@@ -83,12 +83,13 @@ push 到 `main` 且改动涉及 `ios/BioForgeStudio/**`、`ios/BioForgeStudio.xc
 - workflow YAML：`actionlint 1.7.12` 通过。
 - 构建脚本：`bash -n` 通过。
 - Linux 主机无法运行 `xcodebuild`；实际 macOS 编译必须在 GitHub Actions 或 macOS 本机执行。
-- 当前仓库中的 APK：357,999 bytes，SHA-256 `d11806eb0bb74f0e9517eb9597add7d75fd4a33435e95f4b6f15ffcd2e3dcb7f`，v2/v3 签名通过。
+- 当前仓库中的 APK：370,287 bytes，SHA-256 `1bb9c7f9b30c073629591d1c6b80e9cff907b42f2d80e8835d88ba67006dd34c`，versionCode 10 / versionName 3.4.0，v2/v3 签名通过。
 - CI run #1：[41571174925](https://github.com/zerochans/Bioforge-Demo/actions/runs/41571174925)，head `d237f3a`，结论 `success`；artifact 631,892 bytes。
 - CI run #2：[41571598315](https://github.com/zerochans/Bioforge-Demo/actions/runs/41571598315)，head `4caa64f`，结论 `success`；artifact 631,893 bytes。
-- CI run #3（最新）：[41572031544](https://github.com/zerochans/Bioforge-Demo/actions/runs/41572031544)，head `c751894`，2026-11-03T03:24:39Z 至 03:27:25Z，结论 `success`；artifact `13201921951`，631,894 bytes；新增 Release 发布步骤成功。
+- CI run #3：[41572031544](https://github.com/zerochans/Bioforge-Demo/actions/runs/41572031544)，head `c751894`，2026-11-03T03:24:39Z 至 03:27:25Z，结论 `success`；artifact `13201921951`，631,894 bytes；新增 Release 发布步骤成功。
+- CI run #5（最新，3.4.0）：[42540595727](https://github.com/zerochans/Bioforge-Demo/actions/runs/42540595727)，head `47b86ea`，2026-11-09T00:30:52Z 至 00:31:53Z，结论 `success`；artifact `13641271914`，647,164 bytes；Release `ios-unsigned-3.4.0` 发布成功。
 - 公开 Release：[ios-unsigned-3.2.2](https://github.com/zerochans/Bioforge-Demo/releases/tag/ios-unsigned-3.2.2)。IPA 634,728 bytes，SHA-256 `d7186d551cff597d8f913883103674eb1ce2c71e302e80b19cb0091792e5964d`，无需登录即可下载；已校验为 arm64、Bundle ID `ai.bioforge.studio`、3.2.2 (8)、shell-13，无 provisioning/code signature。
-- iOS 当前状态：工程、资源、CI、公开未签名 IPA 已准备；尚未产出签名 `.ipa`，未做模拟器/真机验收。
+- iOS 当前状态：3.4.0 未签名 IPA 已发布（650,060 bytes，SHA-256 `ccd2cb867d00898639c5ab95b3595646c1426906321238fa2f8ee44bdbc2357c`）；尚未产出签名 `.ipa`，未做真机验收。
 
 ## 3.3.0 构建变更
 
@@ -104,5 +105,6 @@ push 到 `main` 且改动涉及 `ios/BioForgeStudio/**`、`ios/BioForgeStudio.xc
 ## 3.4.0 CI 状态
 
 - `.github/workflows/build-ios-unsigned.yml` 与 `ios/ci/build_unsigned_ipa.sh` 的 `APP_VERSION` 已改为 `3.4.0`；Xcode 工程 `MARKETING_VERSION=3.4.0`、`CURRENT_PROJECT_VERSION=10`。
-- 本次未提交/未推送，因此没有 3.4.0 CI run、artifact 或 Release；先前 3.3.0 的 run `41762199614` 和 `ios-unsigned-3.3.0` 仍为历史记录。
+- 推送 `47b86ea` 触发 run [42540595727](https://github.com/zerochans/Bioforge-Demo/actions/runs/42540595727)（run_number 5，2026-11-09T00:30:52Z–00:31:53Z），8 个核心步骤全部成功；artifact `13641271914`（647,164 bytes，14 天过期）。
+- Release [ios-unsigned-3.4.0](https://github.com/zerochans/Bioforge-Demo/releases/tag/ios-unsigned-3.4.0) 已发布：IPA 650,060 bytes，SHA-256 `ccd2cb867d00898639c5ab95b3595646c1426906321238fa2f8ee44bdbc2357c`；已下载校验 arm64、Bundle ID `ai.bioforge.studio`、3.4.0 (10)、iOS 15.0+、SW `bioforge-v340-1`，无 provisioning/code signature。
 - 推送包含 `ios/**`、`web/**`、`scripts/sync_ios_web.sh` 或该 workflow 的提交后，才会触发 macOS 构建。iOS 真机安装仍需 Sideloadly/AltStore 或 Apple Developer 证书重签。

@@ -4,41 +4,127 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f5f7">
-  <meta name="description" content="BioForge Studio 3.4.0 - 配方设计、在线证据、机制计算、文献库与模型实验室">
-  <title>BioForge Studio 3.4.0</title>
+  <meta name="description" content="BioForge Studio 3.8.0 - 配方设计、在线证据、机制计算、文献库与模型实验室">
+  <title>BioForge Studio 3.8.0</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=3.8.0-r7">
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"><i></i><i></i><i></i></div>
+
+  <!-- Auth host: kept as #login-gate so the 3.4 Android/iOS shells can detect a ready page -->
   <div id="login-gate" class="login-gate">
-    <div class="login-orb one"></div><div class="login-orb two"></div>
-    <form id="login-form" class="login-card">
+  <!-- Welcome Screen (v3.8: animated logo + two buttons) -->
+  <div id="welcome-screen" class="welcome-screen" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+    <div class="welcome-orb one"></div><div class="welcome-orb two"></div>
+    <div class="welcome-content">
+      <div class="brand-mark large" aria-hidden="true">
+        <svg viewBox="0 0 40 40"><path d="M13 4h14v3.2l-2.2 2.2v9.4l8.6 14.7A4.1 4.1 0 0 1 29.8 40H10.2a4.1 4.1 0 0 1-3.6-6.5l8.6-14.7V9.4L13 7.2Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><circle cx="20" cy="29" r="3.8" fill="currentColor"/></svg>
+      </div>
+      <h1 id="welcome-title">BioForge Studio</h1>
+      <p class="muted">配方设计、在线证据、机制计算、文献库与模型实验室</p>
+      <div class="welcome-actions">
+        <button id="welcome-login" class="btn primary wide" type="button">登录</button>
+        <button id="welcome-register" class="btn ghost wide" type="button">注册</button>
+      </div>
+      <p class="fineprint">v3.8.0 · 本地优先 · 1M 文献库</p>
+    </div>
+  </div>
+
+  <!-- Login Screen -->
+  <div id="login-screen" class="auth-screen hidden" role="dialog" aria-modal="true" aria-labelledby="login-title">
+    <div class="auth-orb one"></div><div class="auth-orb two"></div>
+    <form id="login-form" class="auth-card">
       <div class="brand-mark large" aria-hidden="true">
         <svg viewBox="0 0 40 40"><path d="M13 4h14v3.2l-2.2 2.2v9.4l8.6 14.7A4.1 4.1 0 0 1 29.8 40H10.2a4.1 4.1 0 0 1-3.6-6.5l8.6-14.7V9.4L13 7.2Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><circle cx="20" cy="29" r="3.8" fill="currentColor"/></svg>
       </div>
       <span class="eyebrow">BIOFORGE STUDIO</span>
-      <h1>登录工作台</h1>
-      <p class="muted">配方组合、在线数据库证据、本地分子机制计算与模型实验室。</p>
-      <label>用户名<input id="login-user" name="username" autocomplete="username" value="admin" required></label>
+      <h1 id="login-title">登录工作台</h1>
+      <p class="muted">配方组合、在线数据库证据、本地分子机制计算与模型实验室</p>
+      <label>用户名<input id="login-user" name="username" autocomplete="username" placeholder="用户名" required></label>
       <label>密码<input id="login-pass" name="password" type="password" autocomplete="current-password" required></label>
       <button class="btn primary wide" type="submit">进入 Studio</button>
-      <button id="native-server-btn" class="btn ghost wide" type="button" hidden>修改服务器地址</button>
-      <button id="open-register" class="btn ghost wide" type="button">注册新用户（手机验证）</button>
-      <p id="login-error" class="login-error" role="alert"></p>
+      <button id="login-forgot" class="btn ghost wide" type="button">忘记密码</button>
+      <button id="login-to-register" class="btn ghost wide" type="button">注册新用户</button>
+      <p id="login-error" class="auth-error" role="alert"></p>
       <p class="fineprint">首次登录凭据保存在服务器 <code>runtime/login.txt</code>；生产环境请立即修改密码。</p>
     </form>
   </div>
 
+  <!-- Forgot Password Screen -->
+  <div id="forgot-screen" class="auth-screen hidden" role="dialog" aria-modal="true" aria-labelledby="forgot-title">
+    <div class="auth-orb one"></div><div class="auth-orb two"></div>
+    <div class="auth-card">
+      <div class="brand-mark large" aria-hidden="true">
+        <svg viewBox="0 0 40 40"><path d="M13 4h14v3.2l-2.2 2.2v9.4l8.6 14.7A4.1 4.1 0 0 1 29.8 40H10.2a4.1 4.1 0 0 1-3.6-6.5l8.6-14.7V9.4L13 7.2Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><circle cx="20" cy="29" r="3.8" fill="currentColor"/></svg>
+      </div>
+      <span class="eyebrow">RESET PASSWORD</span>
+      <h1 id="forgot-title">忘记密码</h1>
+      <p class="muted">输入用户名和手机号，获取验证码并重置密码</p>
+      <form id="forgot-form" class="stack">
+        <label>用户名<input id="forgot-user" autocomplete="username" minlength="2" maxlength="32" required></label>
+        <label>手机号（留空使用绑定手机）<input id="forgot-phone" type="tel" autocomplete="tel" placeholder="13800138000"></label>
+        <div class="modal-actions"><button id="forgot-back" class="btn ghost" type="button">返回登录</button><button class="btn primary" type="submit">发送验证码</button></div>
+      </form>
+      <p id="forgot-status" class="fineprint" role="status"></p>
+    </div>
+  </div>
+
+  <!-- Forgot Verify Screen -->
+  <div id="forgot-verify-screen" class="auth-screen hidden" role="dialog" aria-modal="true" aria-labelledby="forgot-verify-title">
+    <div class="auth-orb one"></div><div class="auth-orb two"></div>
+    <div class="auth-card">
+      <div class="brand-mark large" aria-hidden="true">
+        <svg viewBox="0 0 40 40"><path d="M13 4h14v3.2l-2.2 2.2v9.4l8.6 14.7A4.1 4.1 0 0 1 29.8 40H10.2a4.1 4.1 0 0 1-3.6-6.5l8.6-14.7V9.4L13 7.2Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><circle cx="20" cy="29" r="3.8" fill="currentColor"/></svg>
+      </div>
+      <span class="eyebrow">VERIFY CODE</span>
+      <h1 id="forgot-verify-title">验证并重置</h1>
+      <p class="muted">输入验证码、新密码（与旧密码不同）</p>
+      <form id="forgot-verify-form" class="stack">
+        <input type="hidden" id="forgot-verify-user">
+        <label>验证码<input id="forgot-code" inputmode="numeric" maxlength="6" required></label>
+        <label>新密码（≥ 8 位）<input id="forgot-new-pass" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label>密保答案（如已设置）<input id="forgot-security-answer" autocomplete="off" placeholder="可选，如已设置密保"></label>
+        <div class="modal-actions"><button id="forgot-verify-back" class="btn ghost" type="button">返回</button><button class="btn primary" type="submit">重置密码</button></div>
+      </form>
+      <p id="forgot-verify-status" class="fineprint" role="status"></p>
+    </div>
+  </div>
+
+  <!-- Register Screen -->
+  <div id="register-screen" class="auth-screen hidden" role="dialog" aria-modal="true" aria-labelledby="register-title">
+    <div class="auth-orb one"></div><div class="auth-orb two"></div>
+    <form id="register-form" class="auth-card register-card">
+      <div class="brand-mark large" aria-hidden="true">
+        <svg viewBox="0 0 40 40"><path d="M13 4h14v3.2l-2.2 2.2v9.4l8.6 14.7A4.1 4.1 0 0 1 29.8 40H10.2a4.1 4.1 0 0 1-3.6-6.5l8.6-14.7V9.4L13 7.2Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><circle cx="20" cy="29" r="3.8" fill="currentColor"/></svg>
+      </div>
+      <span class="eyebrow">NEW ACCOUNT · PHONE VERIFIED</span>
+      <h1 id="register-title">注册新用户</h1>
+      <p class="muted">手机号用于验证和唯一账号绑定；本机未配置短信网关时，验证码写入服务器 <code>runtime/sms/outbox.jsonl</code>，请联系管理员</p>
+      <div class="stack">
+        <label>用户名<input id="register-user" autocomplete="username" minlength="2" maxlength="32" required></label>
+        <label>密码（≥ 8 位）<input id="register-pass" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label>确认密码<input id="register-pass2" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label>手机号<input id="register-phone" type="tel" autocomplete="tel" placeholder="13800138000" required></label>
+        <label>验证码<div class="phone-code-row"><input id="register-code" inputmode="numeric" maxlength="6" required><button id="send-code" class="btn ghost" type="button">发送验证码</button></div></label>
+        <div class="modal-actions"><button id="register-back" class="btn ghost" type="button">返回登录</button><button class="btn primary" type="submit">验证并创建账号</button></div>
+      </div>
+      <p id="register-status" class="fineprint" role="status"></p>
+    </form>
+  </div>
+  </div><!-- /login-gate -->
+
+  <!-- Main App -->
   <div id="app" class="app hidden">
     <aside class="sidebar">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 40 40"><path d="M13 4h14v3.2l-2.2 2.2v9.4l8.6 14.7A4.1 4.1 0 0 1 29.8 40H10.2a4.1 4.1 0 0 1-3.6-6.5l8.6-14.7V9.4L13 7.2Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><circle cx="20" cy="29" r="3.8" fill="currentColor"/></svg>
         </span>
-        <span class="brand-text"><b>BioForge</b><small>STUDIO 3.4.0</small></span>
+        <span class="brand-text"><b>BioForge</b><small>STUDIO 3.8.0</small></span>
+        <button id="sidebar-avatar" class="avatar-btn" title="头像与账户" aria-label="头像与账户">A</button>
       </div>
       <nav class="side-nav" aria-label="主导航">
         <button class="nav-item active" data-page="design"><span class="nav-icon">◈</span>设计工作台</button>
@@ -57,7 +143,7 @@
       </div>
       <div class="side-foot">
         <div class="conn"><span id="conn-dot" class="dot"></span><span id="conn-label">连接中</span></div>
-        <p class="fineprint">v3.4.0 · 本地优先</p>
+        <p class="fineprint">v3.8.0 · 本地优先 · 1M 文献</p>
       </div>
     </aside>
 
@@ -79,6 +165,7 @@
       </header>
 
       <main id="main" class="views">
+        <!-- DESIGN VIEW with v3.8 Preflight Report -->
         <section id="view-design" class="view active">
           <div class="hero card">
             <div class="hero-copy">
@@ -87,6 +174,52 @@
               <p>覆盖饮料、乳品、烘焙、植物基、肉制品、酱料、糖果、冷冻甜品等 20 个食品体系；每条配方都附指标、相互作用、风险与来源。</p>
             </div>
             <div class="hero-badge"><b>8</b><span>候选组合</span></div>
+          </div>
+
+          <!-- Preflight Report (v3.8) -->
+          <div id="design-preflight" class="card preflight-card hidden">
+            <div class="preflight-head">
+              <div>
+                <span class="eyebrow">PREFLIGHT REPORT</span>
+                <h3 id="preflight-title">—</h3>
+              </div>
+              <span id="preflight-badge" class="badge"></span>
+            </div>
+            <div class="preflight-body">
+              <div class="preflight-row">
+                <span class="label">决策</span>
+                <span id="preflight-decision" class="value"></span>
+              </div>
+              <div class="preflight-row">
+                <span class="label">领域</span>
+                <span id="preflight-domain" class="value"></span>
+              </div>
+              <div class="preflight-row">
+                <span class="label">置信度</span>
+                <span id="preflight-confidence" class="value"></span>
+              </div>
+              <div class="preflight-row">
+                <span class="label">支持度</span>
+                <span id="preflight-support" class="value"></span>
+              </div>
+              <div class="preflight-row">
+                <span class="label">识别对象</span>
+                <span id="preflight-objects" class="value"></span>
+              </div>
+              <div class="preflight-row">
+                <span class="label">约束</span>
+                <span id="preflight-constraints" class="value"></span>
+              </div>
+              <div class="preflight-row">
+                <span class="label">问题</span>
+                <span id="preflight-questions" class="value"></span>
+              </div>
+              <div class="preflight-answer" id="preflight-answer"></div>
+            </div>
+            <div class="preflight-actions">
+              <button id="preflight-continue" class="btn primary wide" type="button" disabled>继续生成方案</button>
+              <button id="preflight-back" class="btn ghost wide" type="button">修改问题</button>
+            </div>
           </div>
 
           <form id="design-form" class="composer card">
@@ -506,7 +639,6 @@
           </div>
         </section>
 
-
         <section id="view-guide" class="view">
           <div class="guide-hero card">
             <span class="eyebrow">FIELD MANUAL</span>
@@ -520,7 +652,7 @@
             <article class="card guide-tool" id="assistant-card">
               <details class="guide-tool-details" open>
               <summary class="guide-tool-head"><div><span class="eyebrow">RAG · HUMAN REVIEW</span><h3>问 BioForge（证据检索）</h3></div><span id="assistant-status" class="badge">检测 RAG…</span></summary>
-              <p class="muted">先查本地 10,000 篇 OA 文献与知识图谱；证据不足时才调用 Europe PMC/OpenAlex 公共 API，并由 LangGraph 做检索—核验循环。所有回答进入人工审核队列，可回滚、修订和反馈；不要输入密码、Token、患者数据或未公开数据。</p>
+              <p class="muted">先查本地 1,012,291 篇 OA 文献与知识图谱；证据不足时才调用 Europe PMC/OpenAlex 公共 API，并由 LangGraph 做检索—核验循环。回答进入人工审核队列（审核、回滚仅管理员可操作，普通用户可提问与反馈）；不要输入密码、Token、患者数据或未公开数据。</p>
               <div class="assistant-layout">
                 <div class="assistant-main">
                   <form id="assistant-form" class="assistant-form">
@@ -579,8 +711,8 @@
               <p>预测区间与 EI 是统计辅助，不是实验保证。回灌实测会更新数据哈希与模型版本。</p>
             </article>
             <article class="card guide-section" id="guide-literature"><h3>06 · 文献库与标签</h3>
-              <p>本地库当前含 10,000 篇 Europe PMC OA 元数据、25,000+ 文本块和 Obsidian 笔记。检索使用 SQLite FTS5/BM25，不需要联网。</p>
-              <p>标签映射：标题/摘要规则 → topic；MeSH → mesh/…；作者关键词 → keyword/…；化合物 → chemical/…。Obsidian 笔记位于服务器数据目录的 <code>obsidian/&lt;year&gt;/</code>。</p>
+              <p>本地库当前含 <b>1,012,291</b> 篇 Europe PMC OA 元数据、<b>2,517,719</b> 文本块和 Obsidian 笔记。检索使用 SQLite FTS5/BM25，不需要联网。</p>
+              <p>标签映射：标题/摘要规则 → topic；MeSH → mesh/…；作者关键词 → keyword/…；化合物 → chemical/…。Obsidian 笔记位于服务器数据目录的 <code>obsidian/<year>/</code>。</p>
             </article>
             <article class="card guide-section" id="guide-trouble"><h3>07 · 故障排查</h3>
               <p><b>手机打不开：</b>确认地址是电脑局域网 IP 和 8010 端口；<code>127.0.0.1</code> 只指手机自己。检查防火墙与同一 Wi-Fi。</p>
@@ -589,8 +721,8 @@
               <p><b>数据备份：</b>备份 <code>runtime/</code>、Lab 数据库与文献数据目录；不要把 <code>runtime/.token</code> 或密码提交到仓库。</p>
             </article>
             <article class="card guide-section" id="guide-database"><h3>08 · 数据库与来源</h3>
-              <p>主库为 PostgreSQL 16 + pgvector；当前已同步 <b>10,000</b> 条文献元数据、<b>25,062</b> 个文本块、<b>48,544</b> 个图谱实体和 <b>76,954</b> 条边。页面“资源库”列出全部公开/许可来源、许可说明和官方跳转链接。</p>
-              <p>pgvector 字段已建立但尚未生成嵌入向量；文献检索当前使用 PostgreSQL 全文索引，失败时回退到本地 SQLite FTS5。开放获取解析只调用 Crossref、Europe PMC、Unpaywall 等合法接口。</p>
+              <p>主库为 PostgreSQL 16 + pgvector；当前已同步 <b>1,012,291</b> 条文献元数据、<b>2,517,719</b> 个文本块、<b>2,730,172</b> 个图谱实体和 <b>6,791,522</b> 条边；嵌入向量尚未生成。页面“资源库”列出全部公开/许可来源、许可说明和官方跳转链接。</p>
+              <p>pgvector 扩展与向量列已建立，向量索引将在生成嵌入后构建；文献检索当前使用 PostgreSQL 全文索引，失败时回退到本地 SQLite FTS5。开放获取解析只调用 Crossref、Europe PMC、Unpaywall 等合法接口。</p>
               <p class="fineprint">Sci-Hub、付费墙绕过、验证码规避和未授权批量下载不提供。机构资源请使用学校官方 SSO/EZproxy/CARSI 登录；软件不收集账号密码。</p>
             </article>
             <article class="card guide-section" id="guide-limits"><h3>09 · 必须保留的边界</h3>
@@ -598,32 +730,49 @@
             </article>
           </div>
         </section>
+
         <section id="view-settings" class="view">
           <div class="section-head"><div><span class="eyebrow">SETTINGS</span><h2>账户与系统</h2></div></div>
           <div class="settings-grid">
-            <div class="card" id="android-server-card" hidden>
+            <div class="card settings-card" id="android-server-card" hidden>
               <h3>App 服务器</h3>
               <p class="muted">当前地址 <b id="settings-server-url">—</b></p>
               <p class="fineprint">手机和电脑需在同一局域网。服务器默认监听 0.0.0.0:8010；明文 HTTP 只建议在可信家庭/实验室网络使用。远程客户请按 docs/DEPLOYMENT.md 部署 HTTPS。</p>
               <button id="server-settings-btn" class="btn ghost" type="button">修改服务器地址</button>
             </div>
-            <div class="card" id="admin-users-card" hidden>
+            <div class="card settings-card" id="admin-users-card" hidden>
               <h3>用户管理</h3>
               <p class="muted">管理员可查看、停用或恢复注册用户。停用后其现有会话立即失效，无法继续登录。</p>
               <div id="admin-users-list" class="input-history-list"><span class="muted">加载中…</span></div>
               <button id="admin-users-refresh" class="btn ghost small" type="button">刷新用户列表</button>
             </div>
-            <div class="card">
+            <div class="card settings-card">
               <h3>账户</h3>
               <p class="muted">当前用户 <b id="settings-user">—</b></p>
+              <div id="settings-avatar" class="avatar-preview"></div>
+              <form id="avatar-form" class="stack">
+                <label>上传头像（≤10MB，自动转 512×512 PNG）<input id="avatar-file" type="file" accept="image/*"></label>
+                <button id="avatar-upload" class="btn primary wide" type="button">上传头像</button>
+              </form>
               <form id="password-form" class="stack">
                 <label>当前密码<input id="pw-current" type="password" autocomplete="current-password" required></label>
                 <label>新密码（≥ 8 位）<input id="pw-new" type="password" autocomplete="new-password" minlength="8" required></label>
                 <button class="btn dark" type="submit">更新密码</button>
               </form>
               <p id="pw-msg" class="muted"></p>
+              <details class="settings-card security-card">
+                <summary><h3>账户安全</h3><span class="muted">密保问题与手机号</span></summary>
+                <form id="security-form" class="stack">
+                  <label>当前密码<input id="sec-current" type="password" autocomplete="current-password" required></label>
+                  <label>密保问题<input id="sec-question" maxlength="160" placeholder="例如：你的宠物名字？" required></label>
+                  <label>密保答案<input id="sec-answer" maxlength="200" required></label>
+                  <label>绑定手机号<input id="sec-phone" type="tel" autocomplete="tel" placeholder="13800138000"></label>
+                  <button class="btn dark" type="submit">保存密保设置</button>
+                </form>
+                <p id="sec-msg" class="muted"></p>
+              </details>
             </div>
-            <div class="card appearance-card">
+            <div class="card settings-card appearance-card">
               <h3>外观主题</h3>
               <p class="muted">主题只改变颜色与背景，不影响数据和权限。设置保存在本机浏览器。</p>
               <div class="theme-mode segmented" id="theme-mode" role="group" aria-label="明暗模式">
@@ -634,44 +783,46 @@
               <div id="theme-grid" class="theme-grid" role="group" aria-label="主题"></div>
               <p id="theme-status" class="fineprint">当前：跟随系统 · 极光</p>
             </div>
-            <div class="card">
+            <div class="card settings-card">
               <h3>登录与 Token</h3>
               <p class="muted">浏览器使用 HttpOnly 会话 Cookie。外部脚本/AutoDL 可使用服务器生成的 API Token：</p>
-              <pre class="token-box">Authorization: Bearer &lt;runtime/.token 内容&gt;</pre>
+              <pre class="token-box">Authorization: Bearer <runtime/.token 内容></pre>
               <p class="fineprint">Token 只用于 API 鉴权，不是数据库密钥，也不会传给第三方；请保持 0600 权限，不要提交到仓库。</p>
               <button id="logout-btn" class="btn ghost">退出登录</button>
             </div>
-            <div class="card">
+            <div class="card settings-card">
               <h3>数据集</h3>
               <div id="dataset-list" class="dataset-list"></div>
               <p class="fineprint">配方与指标是 curated priors 与模板估算，不是实测或法规结论。</p>
             </div>
-            <div class="card">
+            <div class="card settings-card">
               <h3>PostgreSQL 知识库</h3>
               <div id="knowledge-status" class="knowledge-status"><span class="muted">读取中…</span></div>
               <button id="knowledge-refresh" class="btn ghost" type="button">刷新数据库状态</button>
               <p class="fineprint">PostgreSQL 16 + pgvector；不可用时自动回退 SQLite FTS5。向量列已建立，嵌入尚未生成。</p>
             </div>
-            <div class="card">
+            <div class="card settings-card">
               <h3>数据源与许可</h3>
               <div id="source-catalog" class="source-catalog"><span class="muted">登录后加载。</span></div>
               <p class="fineprint">有许可/凭据要求的来源不会伪装成“已接入”；需要机构代理或 API key 的来源会明确标注。</p>
             </div>
-            <div class="card">
-              <h3>触控与缩放</h3>
+            <details class="settings-card touch-card">
+              <summary><h3>触控、缩放与导航</h3><span class="muted">交互行为设置</span></summary>
               <label class="check"><input id="pinch-zoom-toggle" type="checkbox" checked> 允许双指缩放页面</label>
-              <p class="fineprint">关闭后页面固定为原始比例；3D 查看器内部的缩放不受影响。</p>
-            </div>
-            <div class="card">
+              <label class="check"><input id="swipe-tabs-toggle" type="checkbox"> 允许左右滑动切换标签页</label>
+              <label class="check"><input id="full-bottom-bar-toggle" type="checkbox"> 显示完整底部栏（9 个标签）</label>
+              <p class="fineprint">关闭双指缩放后页面固定为原始比例；3D 查看器内部的缩放不受影响。完整底部栏显示全部 9 个侧边栏标签，简化版仅 4 个按钮。</p>
+            </details>
+            <div class="card settings-card">
               <h3>我的输入历史</h3>
               <p class="muted">输入对话框提交后按当前用户、日期和页面保存到服务器；密码、验证码和 Token 会自动脱敏。</p>
               <div id="input-history-list" class="input-history-list"><span class="muted">加载中…</span></div>
               <button id="input-history-refresh" class="btn ghost small" type="button">刷新输入历史</button>
             </div>
-            <div class="card">
+            <div class="card settings-card">
               <h3>版本</h3>
-              <p><b>BioForge Studio 3.4.0</b></p>
-              <p class="muted">食品引擎 2.1.0-food · 生物引擎 1.0.0 · 模型实验室 3.4.0 · 文献库 3.4.0</p>
+              <p><b>BioForge Studio 3.8.0</b></p>
+              <p class="muted">食品引擎 2.1.0-food · 生物引擎 1.0.0 · 模型实验室 3.8.0 · 文献库 3.8.0</p>
               <p class="fineprint">在线证据必须核验原始记录；计算结果是机制假设，不是自由能或安全结论。</p>
               <p class="fineprint">模型实验室的预测来自表格模型与交叉验证不确定性，不是机理模型；合成/模拟数据不能替代湿实验。</p>
             </div>
@@ -692,7 +843,7 @@
     </div>
   </div>
 
-
+  <!-- Modals (kept from v3.4) -->
   <div id="institution-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="institution-modal-title">
     <div class="modal-card card">
       <button id="institution-modal-close" class="modal-close" type="button" aria-label="关闭">×</button>
@@ -724,49 +875,8 @@
     </div>
   </div>
 
+  <!-- FAB Assistant Button (v3.8: draggable) -->
   <button id="assistant-fab" class="assistant-fab hidden" type="button" aria-label="打开本地问答助手">问</button>
-
-  <div id="register-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="register-title">
-    <div class="modal-card card register-card">
-      <button id="register-close" class="modal-close" type="button" aria-label="关闭">×</button>
-      <span class="eyebrow">NEW ACCOUNT · PHONE VERIFIED</span>
-      <h3 id="register-title">注册新用户</h3>
-      <p class="muted">手机号用于验证和唯一账号绑定；本机未配置短信网关时，验证码写入服务器 <code>runtime/sms/outbox.jsonl</code>，请联系管理员。</p>
-      <form id="register-form" class="stack">
-        <label>用户名<input id="register-user" autocomplete="username" minlength="2" maxlength="32" required></label>
-        <label>密码（≥ 8 位）<input id="register-pass" type="password" autocomplete="new-password" minlength="8" required></label>
-        <label>确认密码<input id="register-pass2" type="password" autocomplete="new-password" minlength="8" required></label>
-        <label>手机号<input id="register-phone" type="tel" autocomplete="tel" placeholder="13800138000" required></label>
-        <label>验证码<div class="phone-code-row"><input id="register-code" inputmode="numeric" maxlength="6" required><button id="send-code" class="btn ghost" type="button">发送验证码</button></div></label>
-        <div class="modal-actions"><button id="register-back" class="btn ghost" type="button">返回登录</button><button class="btn primary" type="submit">验证并创建账号</button></div>
-      </form>
-      <p id="register-status" class="fineprint" role="status"></p>
-    </div>
-  </div>
-
-  <div id="assistant-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="assistant-modal-title">
-    <div class="modal-card assistant-modal-card">
-      <button id="assistant-modal-close" class="modal-close" type="button" aria-label="关闭">×</button>
-      <span class="eyebrow">LOCAL OLLAMA · QWEN3.8:27B</span>
-      <h3 id="assistant-modal-title">问 BioForge</h3>
-      <p class="muted">解释每个按钮、内部逻辑、证据和软件文档。回答会保存到当前用户目录；不要输入密码、Token 或未公开数据。</p>
-      <p id="assistant-modal-status" class="fineprint">检测本地模型…</p>
-      <form id="assistant-modal-form" class="assistant-form">
-        <textarea id="assistant-modal-question" rows="3" maxlength="2000" placeholder="例如：历史计算记录里的 JSON、CSV 和 ZIP 分别包含什么？" required></textarea>
-        <button class="btn primary" type="submit">询问本地模型</button>
-      </form>
-      <div id="assistant-modal-answer" class="assistant-answer"></div>
-      <details class="assistant-modal-history"><summary>我的问答历史</summary><div id="assistant-modal-history-list"><p class="muted">加载中…</p></div></details>
-      <details class="assistant-modal-history"><summary>反馈与纠错</summary>
-        <form id="assistant-feedback-form" class="stack">
-          <label>反馈内容<textarea id="feedback-text" rows="2" maxlength="8000" placeholder="哪里解释不清、哪个按钮没有说明、希望补充什么？" required></textarea></label>
-          <label>联系方式（可选）<input id="feedback-contact" maxlength="200" placeholder="邮箱/微信；只保存在服务器"></label>
-          <button class="btn dark" type="submit">保存反馈</button>
-        </form>
-        <p id="feedback-status" class="fineprint"></p>
-      </details>
-    </div>
-  </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <noscript><div style="position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#f5f5f7;color:#1d1d1f;font-family:sans-serif;padding:24px;text-align:center">BioForge Studio 需要启用 JavaScript 才能运行。</div></noscript>
@@ -792,8 +902,8 @@
     window.__bioforgeBootError(reason);
   });
   </script>
-  <script src="i18n-data.js"></script>
-  <script src="app.js"></script>
-  <script src="lab.js"></script>
+  <script src="i18n-data.js?v=3.8.0-r7"></script>
+  <script src="app.js?v=3.8.0-r7"></script>
+  <script src="lab.js?v=3.8.0-r7"></script>
 </body>
 </html>

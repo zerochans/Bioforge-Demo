@@ -10,7 +10,7 @@
 | ACPYPE | `molecule_tools/bin/acpype`，2023.10.27 | 复合物配体 GAFF2/AM1-BCC 拓扑 |
 | CP2K | `qmmm_env/bin/cp2k.ssmp`，2023.2 | 配体 PBE/DZVP 单点 |
 | Open Babel | `mychem/bin/obabel`，3.1.0 | 格式转换/质子化 |
-| HADDOCK3 | `/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/haddock3`，2026.5.0 | 蛋白-蛋白、蛋白-配体、蛋白-多糖独立对接/精修任务 |
+| HADDOCK3 | `$HOME/softwares/anaconda3/envs/molecule_tools/bin/haddock3`，2026.5.0 | 蛋白-蛋白、蛋白-配体、蛋白-多糖独立对接/精修任务 |
 | OpenMM | 8.4（仅 Reference） | 不用于生产 MD |
 
 任务入口：
@@ -137,7 +137,7 @@ HADDOCK score 使用任意单位（a.u.，越低越好），不是结合自由�
 - 支持 `protein-protein`、`protein-ligand`、`protein-polysaccharide`；配体用名称/SMILES，糖链 PDB 可写 `1LMQ:B`。
 - UI 的 HADDOCK3 卡片暴露采样、容差、select top、flexref/emref、聚类、最小簇、输出模型、聚类截断、核数、种子、超时、vdW/静电/界面权重、介电常数和 mdsteps；所有数值进入 `haddock.cfg`。
 - 蛋白-配体需要 RDKit；蛋白-多糖依赖 HADDOCK3 的碳水化合物模板。运行前检查 `haddock/haddock_inputs.json`、`haddock/haddock.cfg` 和 `haddock/stdout.log`。
-- 示例配置：`/home/h3c/softwares/haddock3/examples/`。
+- 示例配置：`$HOME/softwares/haddock3/examples/`。
 
 ## 关键环境修复
 

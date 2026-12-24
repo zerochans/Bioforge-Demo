@@ -78,7 +78,7 @@
 - Headless Chrome CDP：登录、指南/笔记、语言切换、资源库/设置动态文案、移动端 8 个标签在 320–430 px 全部可见、390 px 无横向溢出、0 JS 异常；英文静态页仅保留语言按钮“中”和代码示例“内容”两处有意中文；最终 20 案例复扫可见 CJK 为 0。
 - APK：`357,999` bytes；versionCode 8 / versionName 3.2.2；`apksigner` v2/v3 通过；内置 `assets/www/sw.js` 为 `bioforge-v322-shell-13`，含 HADDOCK3 表单/任务卡、多组合计算、助手/笔记、`i18n-data.js`、图谱/3D/计算动态翻译、可折叠 UI、侧栏里程碑图和科学背景 SVG；原生服务器标题已改为“App 服务器”。
 - iOS：`ios/BioForgeStudio.xcodeproj` 已生成；Info.plist、project.yml、XML/JSON 和 pbxproj 解析通过，Swift 语法检查无错误；GitHub Actions run #3 已发布未签名 Release IPA（634,728 bytes）；仍无签名 `.ipa`。
-- 笔记接口：默认 Obsidian 目录 `/media/h3c/Win11Pro X64/data/literature/obsidian/00-BioForge`，10 篇 Markdown 可读。
+- 笔记接口：默认 Obsidian 目录 `/media/$USER/Win11Pro X64/data/literature/obsidian/00-BioForge`，10 篇 Markdown 可读。
 - 轨迹：`C20261023T091435Z-9e283468` 的 `pairs/01_1BEB_quercetin/gromacs_complex/md.xtc` 通过 `/api/v3/structure/trajectory/...` 返回 395,527 bytes PDB；仅接受作业内 `.xtc` 且要求 `md.tpr`，缓存 `viewer/*-v2.pdb`。
 - Docker 镜像 `v300-app:latest` 已重建（约 767 MB）；临时隔离容器 `18010` health 返回 `3.2.2`，HADDOCK3 按钮和 SW shell-13 可见，验证后已停止。宿主 8010 服务已重启到新代码（PID `3630499`）；compose 全栈未启动，公网未部署。
 
@@ -196,7 +196,7 @@
 **验证记录**
 
 - `pytest tests -q` → `30 passed, 1 warning`。
-- 服务：`0.0.0.0:8003`，health `version=3.1.0`、`lab_version=3.1.0`；LAN `http://10.194.51.41:8003/` 可访问。
+- 服务：`0.0.0.0:8003`，health `version=3.1.0`、`lab_version=3.1.0`；LAN `http://<server-lan-ip>:8003/` 可访问。
 - 计算：Vina `-7.47 kcal/mol` + GROMACS EM/short NVT 完成；CP2K 32 atoms `-203.4343556229248 Ha`（`-5535.73 eV`），约 36 s。seed 42/43 得到不同对接分数和不同指纹。
 - 浏览器：登录、能力卡、16 个参数、8 个工具路径、1BEB 3D（3372 atoms / 2 chains）、桌面与 390 px 移动端无横向溢出，0 JS 异常。
 - APK：`aapt2` versionCode 5 / versionName 3.1.0、`usesCleartextTraffic=true`；`apksigner` v2/v3 通过；内置 `assets/www` 品牌 `STUDIO 3.1`、SW cache `bioforge-v31-shell-2`。
@@ -311,7 +311,7 @@
 
 - 蛋白/小分子荧光设计、保护剂优化、数字孪生、光谱匹配、报告、训练、MCP。
 - 13 项测试通过；APK 150 KB；服务端口 8000。
-- 交付位置：`/home/h3c/md-agent/bioforge/`（v1 根目录）。
+- 交付位置：`$HOME/md-agent/bioforge/`（v1 根目录）。
 
 
 ## 3.2.0 增量修正 — 2026-10-22 下午

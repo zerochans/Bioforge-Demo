@@ -2,7 +2,7 @@
 
 日期：2026-10-22  
 脚本：`scripts/literature_pipeline.py`  
-数据根目录：`/media/h3c/Win11Pro X64/data/literature`
+数据根目录：`/media/$USER/Win11Pro X64/data/literature`
 
 ## 目标
 
@@ -20,8 +20,8 @@
 ## 命令
 
 ```bash
-cd /home/h3c/md-agent/bioforge/v3.0.0
-PY=/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python
+cd $HOME/md-agent/bioforge/v3.0.0
+PY=$HOME/softwares/anaconda3/envs/molecule_tools/bin/python
 
 # 采集 1 万条 OA 元数据 + 12 篇全文 + 重建索引 + 导出 Obsidian
 $PY scripts/literature_pipeline.py harvest --target 10000 --pdf-limit 12 --build
@@ -50,7 +50,7 @@ $PY scripts/literature_pipeline.py stats
 ## 产物
 
 ```
-/media/h3c/Win11Pro X64/data/literature/
+/media/$USER/Win11Pro X64/data/literature/
 ├── bioforge_literature.db      # papers / FTS5 / chunks / entities / edges
 ├── obsidian/<year>/*.md        # 按年份的 Obsidian 笔记
 ├── fulltext/<paper_id>.md      # OA 全文转换文本

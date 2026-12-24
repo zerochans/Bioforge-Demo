@@ -1,5 +1,5 @@
-const CACHE = "bioforge-v340-1";
-const ASSETS = ["./", "./index.html", "./styles.css", "./i18n-data.js", "./app.js", "./lab.js", "./art/dna-helix.svg", "./art/protein-ribbon.svg", "./art/rna-strand.svg", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png"];
+const CACHE = "bioforge-v380-r7";
+const ASSETS = ["./", "./index.html", "./styles.css?v=3.8.0-r7", "./i18n-data.js?v=3.8.0-r7", "./app.js?v=3.8.0-r7", "./lab.js?v=3.8.0-r7", "./art/dna-helix.svg", "./art/protein-ribbon.svg", "./art/rna-strand.svg", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png"];
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
 });

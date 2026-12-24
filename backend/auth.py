@@ -277,6 +277,8 @@ def change_password(current: str, new_password: str, username: str | None = None
     item = users["users"].get(target)
     if not item:
         raise ValueError("user not found")
+    if item.get("shared"):
+        raise ValueError("公共共享账号不允许修改密码，请由管理员管理。")
     item.update({"salt": salt, "hash": _hash(new_password, salt), "iterations": 240_000})
     _save_users(users)
     return {"username": target, "updated": True}
@@ -349,6 +351,7 @@ def public_account(username: str | None = None) -> dict[str, Any]:
             "role": "admin",
             "phone": None,
             "demo_default": bool(account.get("demo_default")),
+            "shared": False,
             "password_file": str(LOGIN_PATH),
             "session_ttl_seconds": SESSION_TTL,
         }
@@ -360,6 +363,236 @@ def public_account(username: str | None = None) -> dict[str, Any]:
         "role": item.get("role", "user"),
         "phone": mask_phone(item.get("phone", "")),
         "demo_default": False,
+        "shared": bool(item.get("shared")),
         "password_file": None,
         "session_ttl_seconds": SESSION_TTL,
     }
+
+
+# ========== v3.8 新增：忘记密码、密保、头像、下载授权 ==========
+
+FORGOT_TTL = 600  # 10 分钟
+AVATAR_MAX_BYTES = 10 * 1024 * 1024  # 10MB
+AVATAR_SIZE = (512, 512)
+
+
+def _forgot_path() -> Path:
+    return AUTH_PATH.parent / "forgot" / "challenges.json"
+
+
+def _avatar_dir(username: str) -> Path:
+    slug = user_slug(username)
+    return _users_dir() / slug / "avatar"
+
+
+def _avatar_path(username: str) -> Path:
+    return _avatar_dir(username) / "avatar.png"
+
+
+def send_forgot_code(username: str, phone: str | None = None) -> dict[str, Any]:
+    """发送忘记密码验证码（复用 SMS 机制）"""
+    account = ensure_account()
+    users = _load_users()
+    target = username or account["username"]
+
+    if target == account["username"]:
+        # admin 账户不支持忘记密码（需联系管理员）
+        return {"ok": False, "message": "管理员账户不支持此功能，请联系系统管理员。"}
+    item = users["users"].get(target)
+    if not item:
+        return {"ok": False, "message": "用户不存在"}
+    if item.get("shared"):
+        return {"ok": False, "message": "公共共享账号不支持自助找回密码，请联系管理员。"}
+
+    # 如果没提供手机号，使用绑定的手机号
+    if phone is None or not phone.strip():
+        if not item.get("phone"):
+            return {"ok": False, "message": "该用户未绑定手机号，无法重置密码"}
+        phone = item["phone"]
+
+    # 发送验证码（复用现有 SMS 机制）
+    sms_result = send_sms_code(phone)
+    if not sms_result.get("delivery") in ("webhook", "local_outbox"):
+        return {"ok": False, "message": "验证码发送失败"}
+
+    # 记录忘记密码挑战
+    path = _forgot_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        challenges = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    except Exception:
+        challenges = []
+
+    now = int(time.time())
+    challenges = [c for c in challenges if c.get("expires", 0) > now]
+    challenges.append({
+        "username": target,
+        "phone": normalize_phone(phone),
+        "created": now,
+        "expires": now + FORGOT_TTL,
+        "verified": False,
+    })
+    _write_private(path, json.dumps(challenges[-100:], ensure_ascii=False, indent=2) + "\n")
+
+    return {
+        "ok": True,
+        "phone": mask_phone(phone),
+        "expires_in": FORGOT_TTL,
+        "message": sms_result["message"],
+    }
+
+
+def verify_forgot_code(username: str, code: str, new_password: str, security_answer: str | None = None) -> dict[str, Any]:
+    """验证忘记密码验证码 + 密保答案，重置密码"""
+    users = _load_users()
+    item = users["users"].get(username)
+    if not item:
+        return {"ok": False, "message": "用户不存在"}
+    if item.get("shared"):
+        return {"ok": False, "message": "公共共享账号不支持自助重置密码，请联系管理员。"}
+
+    # 验证短信码
+    phone = item.get("phone")
+    if not phone:
+        return {"ok": False, "message": "该用户未绑定手机号"}
+    if not verify_sms_code(phone, code):
+        return {"ok": False, "message": "验证码错误或已过期"}
+
+    # 验证密保答案（如果设置了密保）
+    if item.get("security_question") and item.get("security_answer_hash"):
+        if not security_answer:
+            return {"ok": False, "message": "请提供密保答案", "need_security_answer": True, "question": item["security_question"]}
+        answer_hash = _hash(security_answer.strip(), item.get("security_salt", "00" * 16))
+        if not hmac.compare_digest(answer_hash, item["security_answer_hash"]):
+            return {"ok": False, "message": "密保答案错误"}
+
+    # 验证新密码强度
+    if len(new_password) < 8:
+        return {"ok": False, "message": "新密码至少 8 位"}
+    if new_password == item.get("hash", ""):
+        return {"ok": False, "message": "新密码不能与旧密码相同"}
+
+    # 重置密码
+    salt = secrets.token_hex(16)
+    item.update({"salt": salt, "hash": _hash(new_password, salt), "iterations": 240_000})
+    _save_users(users)
+
+    # 标记挑战已完成
+    path = _forgot_path()
+    if path.exists():
+        try:
+            challenges = json.loads(path.read_text(encoding="utf-8"))
+            for c in challenges:
+                if c.get("username") == username:
+                    c["verified"] = True
+            _write_private(path, json.dumps(challenges, ensure_ascii=False, indent=2) + "\n")
+        except Exception:
+            pass
+
+    return {"ok": True, "username": username, "message": "密码重置成功，请使用新密码登录"}
+
+
+def set_security(username: str, current_password: str, question: str, answer: str) -> dict[str, Any]:
+    """设置/更新密保问题和答案"""
+    users = _load_users()
+    item = users["users"].get(username)
+    if not item:
+        return {"ok": False, "message": "用户不存在"}
+    if item.get("shared"):
+        return {"ok": False, "message": "公共共享账号不允许修改密保设置。"}
+
+    if not verify(username, current_password):
+        return {"ok": False, "message": "当前密码错误"}
+
+    if not question.strip() or not answer.strip():
+        return {"ok": False, "message": "问题和答案不能为空"}
+
+    salt = secrets.token_hex(16)
+    answer_hash = _hash(answer.strip(), salt)
+    item.update({
+        "security_question": question.strip(),
+        "security_answer_hash": answer_hash,
+        "security_salt": salt,
+    })
+    _save_users(users)
+
+    return {"ok": True, "message": "密保设置成功"}
+
+
+def upload_avatar(username: str, image_bytes: bytes) -> dict[str, Any]:
+    """上传并处理头像（≤10MB，转 512x512 PNG）"""
+    if len(image_bytes) > AVATAR_MAX_BYTES:
+        return {"ok": False, "message": f"头像文件过大，最大 {AVATAR_MAX_BYTES // (1024*1024)}MB"}
+
+    try:
+        from PIL import Image
+        import io
+        with Image.open(io.BytesIO(image_bytes)) as source:
+            if source.width <= 0 or source.height <= 0 or source.width * source.height > 25_000_000:
+                return {"ok": False, "message": "图片尺寸过大（最大 2500 万像素）"}
+            img = source.convert("RGBA")
+        img.thumbnail(AVATAR_SIZE, Image.LANCZOS)
+        # 居中裁剪为正方形
+        size = min(img.size)
+        left = (img.width - size) // 2
+        top = (img.height - size) // 2
+        img = img.crop((left, top, left + size, top + size))
+        img = img.resize(AVATAR_SIZE, Image.LANCZOS)
+
+        out = io.BytesIO()
+        img.save(out, format="PNG", optimize=True)
+        png_bytes = out.getvalue()
+    except Exception as e:
+        return {"ok": False, "message": f"图片处理失败: {e}"}
+
+    avatar_dir = _avatar_dir(username)
+    avatar_dir.mkdir(parents=True, exist_ok=True)
+    path = _avatar_path(username)
+    path.write_bytes(png_bytes)
+    try:
+        os.chmod(path, 0o644)
+    except OSError:
+        pass
+
+    return {"ok": True, "message": "头像上传成功", "url": f"/api/auth/avatar?username={username}"}
+
+
+def get_avatar(username: str) -> bytes | None:
+    """获取头像二进制数据"""
+    path = _avatar_path(username)
+    if path.exists():
+        return path.read_bytes()
+    return None
+
+
+def _download_secret() -> bytes:
+    """下载授权 HMAC 密钥（从会话密钥派生）"""
+    return _secret()
+
+
+def issue_download_token(username: str, path: str, ttl: int = 900) -> tuple[str, int]:
+    """生成下载授权 token（HMAC 签名，单路径，TTL 秒）"""
+    expires = int(time.time()) + ttl
+    payload = f"{username}|{path}|{expires}".encode("utf-8")
+    signature = hmac.new(_download_secret(), payload, hashlib.sha256).hexdigest()
+    token = base64.urlsafe_b64encode(payload + b"|" + signature.encode("ascii")).decode("ascii").rstrip("=")
+    return token, expires
+
+
+def verify_download_token(token: str, expected_path: str) -> str | None:
+    """验证下载 token，返回用户名"""
+    try:
+        padded = token + "=" * (-len(token) % 4)
+        decoded = base64.urlsafe_b64decode(padded.encode("ascii"))
+        payload, signature = decoded.rsplit(b"|", 1)
+        expected_sig = hmac.new(_download_secret(), payload, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(signature.decode("ascii"), expected_sig):
+            return None
+        username, path, exp_str = payload.decode("utf-8").split("|", 2)
+        if int(exp_str) < int(time.time()):
+            return None
+        if path != expected_path:
+            return None
+        return username
+    except Exception:
+        return None

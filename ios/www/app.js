@@ -53,7 +53,18 @@
         return value;
       } catch { return "default"; }
     })(),
+    // v3.8 new state
+    welcomeDone: false,
+    preflightGate: null,
+    fabDragging: false,
+    fabX: 0,
+    fabY: 0,
+    fullBottomBar: true,
+    swipeTabs: false,
+    pinchZoom: true,
   };
+
+  const isAdmin = () => state.me?.role === "admin";
 
   const pages = {
     design: ["DESIGN", "设计工作台"],
@@ -66,6 +77,8 @@
     settings: ["SETTINGS", "设置"],
   };
 
+  const authScreens = ["login-screen", "register-screen", "forgot-screen", "forgot-verify-screen"];
+
   function toast(message) {
     const el = $("#toast");
     el.textContent = message;
@@ -75,12 +88,31 @@
   }
 
   function showLogin(message = "") {
-    $("#login-gate").classList.remove("hidden");
-    $("#app").classList.add("hidden");
+    const gate = $("#login-gate");
+    if (gate) gate.classList.remove("hidden");
+    $("#app")?.classList.add("hidden");
     $("#assistant-fab")?.classList.add("hidden");
-    $("#login-error").textContent = message;
-    $("#login-pass").value = "";
-    setTimeout(() => $("#login-pass").focus(), 60);
+    $("#welcome-screen")?.classList.add("hidden");
+    authScreens.forEach((id) => $(`#${id}`)?.classList.add("hidden"));
+    $("#login-screen")?.classList.remove("hidden");
+    const err = $("#login-error");
+    if (err) err.textContent = message;
+    const pass = $("#login-pass");
+    if (pass) pass.value = "";
+    setTimeout(() => pass?.focus(), 60);
+  }
+
+  function showWelcome() {
+    const gate = $("#login-gate");
+    if (gate) gate.classList.remove("hidden");
+    $("#app")?.classList.add("hidden");
+    $("#assistant-fab")?.classList.add("hidden");
+    authScreens.forEach((id) => $(`#${id}`)?.classList.add("hidden"));
+    $("#welcome-screen")?.classList.remove("hidden");
+    if (!state.welcomeDone) {
+      state.welcomeDone = true;
+      initWelcomeAnimation();
+    }
   }
 
   function refreshNativeServer() {
@@ -100,14 +132,55 @@
     }
   }
 
+  function syncRoleUI() {
+    const shared = Boolean(state.me?.shared);
+    const admin = isAdmin();
+    $("#notes-card")?.classList.toggle("hidden", !admin);
+    $("#rag-review-queue")?.classList.toggle("hidden", !admin);
+    const passwordForm = $("#password-form");
+    if (passwordForm) passwordForm.classList.toggle("hidden", shared);
+    $(".security-card")?.classList.toggle("hidden", shared);
+    let note = $("#shared-account-note");
+    if (!note && passwordForm?.parentElement) {
+      note = document.createElement("p");
+      note.id = "shared-account-note";
+      note.className = "note bad hidden";
+      passwordForm.parentElement.insertBefore(note, passwordForm);
+    }
+    if (note) {
+      note.textContent = state.lang === "en"
+        ? "Shared public account: password/security changes are disabled, and personal feedback/input history is hidden."
+        : "此账号为公用共享账号：不可修改密码或密保，也不会展示个人反馈与输入历史；请勿保存隐私数据。";
+      note.classList.toggle("hidden", !shared);
+    }
+  }
+
   function showApp() {
-    $("#login-gate").classList.add("hidden");
+    hideAllAuthScreens();
+    $("#login-gate")?.classList.add("hidden");
+    $("#welcome-screen")?.classList.add("hidden");
     $("#app").classList.remove("hidden");
     $("#assistant-fab")?.classList.remove("hidden");
     $("#account-btn").textContent = (state.me?.username || "A").slice(0, 1).toUpperCase();
+    const sideAvatar = $("#sidebar-avatar");
+    if (sideAvatar) sideAvatar.textContent = (state.me?.username || "A").slice(0, 1).toUpperCase();
     const s = $("#settings-user");
     if (s) s.textContent = state.me?.username || "—";
+    syncRoleUI();
     refreshNativeServer();
+
+    // Init FAB draggable
+    initFabDraggable();
+
+    // Init settings collapsible cards
+    initSettingsCollapsible();
+  }
+
+  function hideAllAuthScreens() {
+    authScreens.forEach(id => {
+      const el = $(`#${id}`);
+      if (el) el.classList.add("hidden");
+    });
   }
 
   async function api(path, options = {}) {
@@ -118,7 +191,7 @@
     const text = await res.text();
     try { payload = text ? JSON.parse(text) : null; } catch { payload = { detail: text }; }
     if (res.status === 401) {
-      showLogin(state.me ? "登录已过期，请重新登录。" : "请输入用户名和密码。");
+      if (state.me) showLogin("登录已过期，请重新登录。");
       throw new Error("unauthorized");
     }
     if (!res.ok) {
@@ -147,7 +220,7 @@
     if (page === "lab") window.BioForgeLab?.enter();
     if (page === "evidence") { loadLiteratureStats(); if (!state.evidence && !state.graphView) runEvidence("quercetin"); }
     if (page === "cases" && !state.cases.length) loadCases();
-    if (page === "settings") { loadSourceCatalog(); loadKnowledgeStatus(); loadInputHistory(); loadAdminUsers(); }
+    if (page === "settings") { loadSourceCatalog(); loadKnowledgeStatus(); loadInputHistory(); loadAdminUsers(); loadAvatar(); }
     if (page === "guide") { loadAssistantStatus(); loadNotes(); }
     if (page === "resources") loadResources();
   }
@@ -192,6 +265,424 @@
     loadResources();
     setConn(true);
   }
+
+  // ========== Auth Screen Handlers ==========
+
+  function showAuthScreen(screenId) {
+    const gate = $("#login-gate");
+    if (gate) gate.classList.remove("hidden");
+    $("#welcome-screen")?.classList.add("hidden");
+    hideAllAuthScreens();
+    const screen = $(`#${screenId}`);
+    if (screen) screen.classList.remove("hidden");
+  }
+
+  function initAuthScreens() {
+    if (initAuthScreens.done) return;
+    initAuthScreens.done = true;
+
+    // Welcome screen buttons
+    $("#welcome-login")?.addEventListener("click", () => showAuthScreen("login-screen"));
+    $("#welcome-register")?.addEventListener("click", () => showAuthScreen("register-screen"));
+
+    // Login form
+    $("#login-form")?.addEventListener("submit", login);
+    $("#login-to-register")?.addEventListener("click", () => showAuthScreen("register-screen"));
+    $("#login-forgot")?.addEventListener("click", () => showAuthScreen("forgot-screen"));
+
+    // Register form
+    $("#register-form")?.addEventListener("submit", register);
+    $("#register-back")?.addEventListener("click", () => showAuthScreen("login-screen"));
+    $("#send-code")?.addEventListener("click", sendRegisterCode);
+
+    // Forgot password
+    $("#forgot-form")?.addEventListener("submit", sendForgotCode);
+    $("#forgot-back")?.addEventListener("click", () => showAuthScreen("login-screen"));
+    $("#forgot-verify-form")?.addEventListener("submit", verifyForgotCode);
+    $("#forgot-verify-back")?.addEventListener("click", () => showAuthScreen("forgot-screen"));
+
+    // Security form
+    $("#security-form")?.addEventListener("submit", saveSecuritySettings);
+
+    // Avatar upload
+    $("#avatar-upload")?.addEventListener("click", uploadAvatar);
+
+    // Password form
+    $("#password-form")?.addEventListener("submit", changePassword);
+
+    // Avatar form
+    $("#avatar-file")?.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (file) uploadAvatarFile(file);
+    });
+  }
+
+  // ========== v3.8 New Functions ==========
+
+  function initWelcomeAnimation() {
+    const welcome = $("#welcome-screen");
+    if (!welcome) return;
+
+    // Initial state: logo large, buttons hidden
+    const logo = welcome.querySelector(".brand-mark.large");
+    const actions = welcome.querySelector(".welcome-actions");
+
+    if (logo) {
+      logo.style.transform = "scale(2.5)";
+      logo.style.opacity = "1";
+    }
+    if (actions) {
+      actions.style.opacity = "0";
+      actions.style.transform = "translateY(20px)";
+    }
+
+    // Animate: logo shrinks, buttons fade in
+    setTimeout(() => {
+      if (logo) {
+        logo.style.transition = "transform 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94), opacity 0.8s";
+        logo.style.transform = "scale(1)";
+      }
+    }, 300);
+
+    setTimeout(() => {
+      if (actions) {
+        actions.style.transition = "opacity 0.6s cubic-bezier(0.25, 0.46, 0.45, 0.94), transform 0.6s cubic-bezier(0.25, 0.46, 0.45, 0.94)";
+        actions.style.opacity = "1";
+        actions.style.transform = "translateY(0)";
+      }
+    }, 600);
+  }
+
+  function initFabDraggable() {
+    const fab = $("#assistant-fab");
+    if (!fab || fab.dataset.dragInit === "true") return;
+    fab.dataset.dragInit = "true";
+
+    // Load saved position
+    try {
+      const saved = localStorage.getItem("bioforge:fabPos");
+      if (saved) {
+        const pos = JSON.parse(saved);
+        fab.style.left = pos.x + "px";
+        fab.style.top = pos.y + "px";
+        fab.style.right = "auto";
+        fab.style.bottom = "auto";
+      }
+    } catch (e) {
+      // Ignore
+    }
+
+    let isDragging = false;
+    let moved = false;
+    let startX = 0, startY = 0, startLeft = 0, startTop = 0;
+
+    const onPointerDown = (e) => {
+      isDragging = true;
+      moved = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      startLeft = fab.offsetLeft;
+      startTop = fab.offsetTop;
+      fab.style.transition = "none";
+      try { fab.setPointerCapture(e.pointerId); } catch (e) { /* ignore */ }
+    };
+
+    const onPointerMove = (e) => {
+      if (!isDragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (Math.abs(dx) + Math.abs(dy) > 6) moved = true;
+      const newLeft = Math.max(16, Math.min(window.innerWidth - fab.offsetWidth - 16, startLeft + dx));
+      const newTop = Math.max(16, Math.min(window.innerHeight - fab.offsetHeight - 16, startTop + dy));
+      fab.style.left = newLeft + "px";
+      fab.style.top = newTop + "px";
+      fab.style.right = "auto";
+      fab.style.bottom = "auto";
+    };
+
+    const onPointerUp = (e) => {
+      if (!isDragging) return;
+      isDragging = false;
+      try { fab.releasePointerCapture(e.pointerId); } catch (e) { /* ignore */ }
+      // Save position
+      try {
+        localStorage.setItem("bioforge:fabPos", JSON.stringify({
+          x: fab.offsetLeft,
+          y: fab.offsetTop
+        }));
+      } catch (e) {
+        // Ignore
+      }
+      if (moved) {
+        setTimeout(() => { moved = false; }, 0);
+      }
+    };
+
+    fab.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("pointermove", onPointerMove);
+    document.addEventListener("pointerup", onPointerUp);
+
+    // FAB click handler (dragging must not open the assistant)
+    fab.addEventListener("click", (e) => {
+      if (moved) { e.preventDefault(); e.stopPropagation(); return; }
+      openAssistantModal();
+    });
+  }
+
+  function initSettingsCollapsible() {
+    // Make plain settings cards collapsible. <details> cards already collapse natively.
+    $$(".settings-card").forEach(card => {
+      if (card.classList.contains("collapsible-init")) return;
+      if (card.tagName === "DETAILS") return;
+      if (card.parentElement?.closest(".settings-card")) return;
+      card.classList.add("collapsible-init");
+
+      const summary = card.querySelector(":scope > h3");
+      if (!summary) return;
+
+      // Wrap content after h3/summary in a collapsible div
+      const content = document.createElement("div");
+      content.className = "settings-card-content";
+      content.style.display = "block"; // Default open
+
+      // Move all siblings after the h3/summary into content
+      let sibling = summary.nextElementSibling;
+      while (sibling) {
+        const next = sibling.nextElementSibling;
+        content.appendChild(sibling);
+        sibling = next;
+      }
+
+      summary.style.cursor = "pointer";
+      summary.style.userSelect = "none";
+      summary.insertAdjacentHTML("beforeend", ' <span class="settings-chevron" aria-hidden="true">▸</span>');
+
+      card.appendChild(content);
+
+      summary.addEventListener("click", (e) => {
+        if (e.target.closest("button, input, select, label")) return;
+        const isOpen = content.style.display !== "none";
+        content.style.display = isOpen ? "none" : "block";
+        const chevron = summary.querySelector(".settings-chevron");
+        if (chevron) chevron.style.transform = isOpen ? "rotate(-90deg)" : "";
+      });
+    });
+  }
+
+  // Settings card content toggle
+  function toggleSettingsCard(card, open) {
+    const content = card.querySelector(".settings-card-content");
+    if (!content) return;
+    content.style.display = open ? "block" : "none";
+    const chevron = card.querySelector(".settings-chevron");
+    if (chevron) chevron.style.transform = open ? "" : "rotate(-90deg)";
+  }
+
+  // Register
+  async function register(event) {
+    event.preventDefault();
+    const username = $("#register-user").value.trim();
+    const password = $("#register-pass").value;
+    const password2 = $("#register-pass2").value;
+    const phone = $("#register-phone").value.trim();
+    const code = $("#register-code").value.trim();
+    const btn = $("#register-form button[type=submit]");
+
+    if (password !== password2) {
+      $("#register-status").textContent = "两次密码不一致。";
+      return;
+    }
+    if (password.length < 8) {
+      $("#register-status").textContent = "密码至少 8 位。";
+      return;
+    }
+
+    btn.disabled = true;
+    try {
+      const res = await api("/api/auth/register", {
+        method: "POST",
+        body: JSON.stringify({ username, password, phone, code })
+      });
+      state.me = res.user;
+      $("#register-status").textContent = "";
+      showApp();
+      await bootData();
+      toast("注册成功，欢迎！");
+    } catch (err) {
+      $("#register-status").textContent = err.message === "unauthorized" ? "验证码无效或已过期。" : err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // Send forgot password code
+  async function sendForgotCode(event) {
+    event.preventDefault();
+    const username = $("#forgot-user").value.trim();
+    const phone = $("#forgot-phone").value.trim();
+    const btn = $("#forgot-form button[type=submit]");
+
+    if (!username) { $("#forgot-status").textContent = "请输入用户名。"; return; }
+
+    btn.disabled = true;
+    btn.textContent = "发送中...";
+    try {
+      const res = await api("/api/auth/forgot-password", {
+        method: "POST",
+        body: JSON.stringify({ username, phone: phone || null })
+      });
+      $("#forgot-status").textContent = res.message;
+      if (res.ok) {
+        sessionStorage.setItem("forgot:user", username);
+        setTimeout(() => showAuthScreen("forgot-verify-screen"), 1500);
+      }
+    } catch (err) {
+      $("#forgot-status").textContent = err.message;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "发送验证码";
+    }
+  }
+
+  // Verify forgot code and reset password
+  async function verifyForgotCode(event) {
+    event.preventDefault();
+    const username = sessionStorage.getItem("forgot:user") || $("#forgot-verify-user").value;
+    const code = $("#forgot-code").value.trim();
+    const newPassword = $("#forgot-new-pass").value;
+    const securityAnswer = $("#forgot-security-answer").value.trim();
+    const btn = $("#forgot-verify-form button[type=submit]");
+
+    if (!code || code.length !== 6) { $("#forgot-verify-status").textContent = "请输入 6 位验证码。"; return; }
+    if (newPassword.length < 8) { $("#forgot-verify-status").textContent = "新密码至少 8 位。"; return; }
+
+    btn.disabled = true;
+    btn.textContent = "重置中...";
+    try {
+      const res = await api("/api/auth/forgot-password/verify", {
+        method: "POST",
+        body: JSON.stringify({ username, code, new_password: newPassword, security_answer: securityAnswer || null })
+      });
+      $("#forgot-verify-status").textContent = res.message;
+      if (res.ok) {
+        sessionStorage.removeItem("forgot:user");
+        setTimeout(() => showAuthScreen("login-screen"), 1500);
+      }
+    } catch (err) {
+      $("#forgot-verify-status").textContent = err.message;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "重置密码";
+    }
+  }
+
+  // Save security settings
+  async function saveSecuritySettings(event) {
+    event.preventDefault();
+    const user = state.me?.username;
+    if (!user) return;
+    const currentPassword = $("#sec-current").value;
+    const question = $("#sec-question").value.trim();
+    const answer = $("#sec-answer").value.trim();
+    const phone = $("#sec-phone").value.trim();
+    const btn = $("#security-form button[type=submit]");
+
+    if (!currentPassword) { $("#sec-msg").textContent = "请输入当前密码。"; return; }
+    if (!question || !answer) { $("#sec-msg").textContent = "密保问题和答案不能为空。"; return; }
+
+    btn.disabled = true;
+    try {
+      const res = await api("/api/auth/security", {
+        method: "POST",
+        body: JSON.stringify({ current_password: currentPassword, question, answer, phone: phone || null })
+      });
+      $("#sec-msg").textContent = res.message;
+      if (res.ok) {
+        $("#sec-current").value = "";
+        $("#sec-question").value = "";
+        $("#sec-answer").value = "";
+        if (phone) $("#sec-phone").value = "";
+      }
+    } catch (err) {
+      $("#sec-msg").textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // Upload avatar (trigger file input)
+  function uploadAvatar() {
+    $("#avatar-file")?.click();
+  }
+
+  // Upload avatar file
+  async function uploadAvatarFile(file) {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) { toast("头像文件过大，最大 10MB"); return; }
+    if (!file.type.startsWith("image/")) { toast("请选择图片文件。"); return; }
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    try {
+      const res = await api("/api/auth/avatar", {
+        method: "POST",
+        body: formData,
+        headers: {} // Let browser set Content-Type with boundary
+      });
+      toast(res.message);
+      // Refresh avatar preview
+      loadAvatar();
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  // Load avatar preview
+  async function loadAvatar() {
+    const user = state.me?.username;
+    if (!user) return;
+    const avatar = $("#settings-avatar");
+    if (!avatar) return;
+    try {
+      const res = await api(`/api/auth/avatar?username=${encodeURIComponent(user)}`);
+      if (res.ok && res.url) {
+        avatar.innerHTML = `<img src="${res.url}" alt="头像" style="width:80px;height:80px;border-radius:50%;object-fit:cover">`;
+      }
+    } catch (e) {
+      // Ignore
+    }
+  }
+
+  // Change password
+  async function changePassword(event) {
+    event.preventDefault();
+    const current = $("#pw-current").value;
+    const newPass = $("#pw-new").value;
+    const btn = $("#password-form button[type=submit]");
+
+    if (!current || !newPass) { $("#pw-msg").textContent = "请填写完整。"; return; }
+    if (newPass.length < 8) { $("#pw-msg").textContent = "新密码至少 8 位。"; return; }
+
+    btn.disabled = true;
+    try {
+      const res = await api("/api/auth/password", {
+        method: "POST",
+        body: JSON.stringify({ current_password: current, new_password: newPass })
+      });
+      $("#pw-msg").textContent = res.message || "密码更新成功";
+      if (res.ok) {
+        $("#pw-current").value = "";
+        $("#pw-new").value = "";
+      }
+    } catch (err) {
+      $("#pw-msg").textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ========== Auth Screen Handlers ==========
 
   async function loadCases() {
     try {
@@ -284,22 +775,45 @@
     if (state.loading) return;
     const query = $("#design-query").value.trim();
     if (!query) { toast("请先输入产品目标。"); $("#design-query").focus(); return; }
+
+    // v3.8: Use preflight flow
     state.loading = true;
     $("#design-loading").classList.remove("hidden");
     $("#design-result").classList.add("hidden");
     $("#design-empty").classList.add("hidden");
     $("#design-submit").disabled = true;
+
     try {
-      const design = await api("/api/v2/design", {
+      // Step 1: Preflight check
+      const preflight = await api("/api/v3/design/preflight", {
         method: "POST",
-        body: JSON.stringify({ query, options: { mode: state.mode, ...(state.caseSystem ? { system_id: state.caseSystem } : {}) } }),
+        body: JSON.stringify({ query, mode: state.mode, system_id: state.caseSystem })
       });
-      state.design = design;
+
+      state.preflightGate = preflight;
+
+      // Show preflight report
+      showPreflightReport(preflight);
+
+      if (!preflight.next_action?.allowed) {
+        // Not allowed - show preflight report and wait for user to modify
+        $("#design-loading").classList.add("hidden");
+        $("#design-submit").disabled = false;
+        return;
+      }
+
+      // Step 2: Gated design generation
+      const gated = await api("/api/v3/design/gated", {
+        method: "POST",
+        body: JSON.stringify({ gate_id: preflight.gate_id, options: { mode: preflight.next_action.mode, system_id: preflight.next_action.system_id } })
+      });
+
+      state.design = gated;
       state.selected = 0;
       state.graph = null;
       setPage("design");
       renderDesign();
-      toast(`已生成 ${design.candidates?.length || design.portfolio?.length || 0} 个候选。`);
+      toast(`已生成 ${gated.candidates?.length || gated.portfolio?.length || 0} 个候选。`);
     } catch (err) {
       if (err.message !== "unauthorized") toast(err.message);
       if (!state.design) $("#design-empty").classList.remove("hidden");
@@ -313,6 +827,92 @@
   function scoreClass(v) {
     if (v == null) return "";
     return v >= 0.75 ? "good" : v >= 0.55 ? "" : "warn";
+  }
+
+  // Show preflight report
+  function showPreflightReport(report) {
+    const box = $("#design-preflight");
+    if (!box) return;
+
+    const decision = report.decision;
+    const badgeClass = decision === "accepted" ? "ok" : decision === "needs_clarification" ? "warn" : "no";
+    const decisionText = decision === "accepted" ? "可生成" : decision === "needs_clarification" ? "需补充" : decision === "insufficient_data" ? "数据不足" : "超出范围";
+
+    $("#preflight-title").textContent = state.lang === "en" ? "Preflight Report" : "预检报告";
+    $("#preflight-badge").textContent = decisionText;
+    $("#preflight-badge").className = `badge ${badgeClass}`;
+    $("#preflight-decision").textContent = decisionText;
+    $("#preflight-domain").textContent = report.domain || "—";
+    $("#preflight-confidence").textContent = report.confidence == null ? "—" : `${Math.round(Number(report.confidence) * 100)}%`;
+    const support = report.data_match?.support_score;
+    $("#preflight-support").textContent = support == null ? "—" : `${Math.round(Number(support) * 100)}%`;
+    $("#preflight-objects").textContent = (report.decomposition?.objects || []).join("、") || "—";
+    $("#preflight-constraints").textContent = (report.decomposition?.constraints || []).map(c => c.name).join("、") || "—";
+    $("#preflight-questions").textContent = (report.questions || []).join("；") || "—";
+    $("#preflight-answer").textContent = report.answer;
+
+    const continueBtn = $("#preflight-continue");
+    const backBtn = $("#preflight-back");
+
+    if (report.next_action?.allowed) {
+      continueBtn.disabled = false;
+      continueBtn.textContent = state.lang === "en" ? "Continue to Generate" : "继续生成方案";
+      continueBtn.onclick = () => continueDesign();
+    } else {
+      continueBtn.disabled = true;
+      continueBtn.textContent = state.lang === "en" ? "Not Allowed" : "不允许生成";
+      continueBtn.onclick = null;
+    }
+
+    backBtn.onclick = () => hidePreflightReport();
+
+    box.classList.remove("hidden");
+    $("#design-form")?.classList.add("hidden");
+    $("#design-empty")?.classList.add("hidden");
+  }
+
+  function hidePreflightReport() {
+    $("#design-preflight")?.classList.add("hidden");
+    $("#design-form")?.classList.remove("hidden");
+    $("#design-empty")?.classList.remove("hidden");
+  }
+
+  async function continueDesign() {
+    if (!state.preflightGate?.next_action?.allowed) return;
+
+    $("#design-preflight")?.classList.add("hidden");
+    $("#design-loading").classList.remove("hidden");
+    $("#design-submit").disabled = true;
+
+    try {
+      const preflight = state.preflightGate;
+      const action = preflight.next_action || {};
+
+      const options = {
+        mode: action.mode || "auto",
+        system_id: action.system_id || state.caseSystem
+      };
+
+      const gated = await api("/api/v3/design/gated", {
+        method: "POST",
+        body: JSON.stringify({ gate_id: preflight.gate_id, options })
+      });
+
+      state.design = gated;
+      state.selected = 0;
+      state.graph = null;
+      setPage("design");
+      renderDesign();
+      toast(`已生成 ${gated.candidates?.length || gated.portfolio?.length || 0} 个候选。`);
+    } catch (err) {
+      if (err.message !== "unauthorized") toast(err.message);
+      if (!state.design) $("#design-empty").classList.remove("hidden");
+    } finally {
+      state.loading = false;
+      $("#design-loading").classList.add("hidden");
+      $("#design-submit").disabled = false;
+      hidePreflightReport();
+    }
   }
 
   function rangeText(pair, unit = "") {
@@ -1446,15 +2046,18 @@
         return;
       }
       const c = db.counts || {};
+      const papers = Number(c.literature_records || 0);
       const rows = [
         ["状态", db.database ? "已连接" : "—"],
         ["PostgreSQL", db.version || "—"],
         ["pgvector", db.pgvector || "—"],
-        ["文献", formatNumber(c.literature_records)],
-        ["文本块", formatNumber(c.literature_chunks)],
-        ["图谱边", formatNumber(c.graph_edges)],
-        ["向量", `${formatNumber(c.embeddings)} 已生成`],
+        ["文献 (OA)", formatNumber(papers)],
+        ["文本块", formatNumber(c.literature_chunks || 0)],
+        ["实体", formatNumber(c.graph_entities || 0)],
+        ["图谱边", formatNumber(c.graph_edges || 0)],
+        ["向量 (1024维)", c.embeddings ? `${formatNumber(c.embeddings)} 条，pgvector 已就绪` : "尚未生成；当前使用全文检索"],
         ["体积", c.size || "—"],
+        ["语言分布", papers ? `英语 ${formatNumber(papers)} 篇（Europe PMC）` : "—"],
       ];
       box.innerHTML = rows.map(([k, v]) => `<div class="knowledge-row"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("");
       state.knowledge = db;
@@ -1705,7 +2308,11 @@
       const available = res.available || {};
       const detected = state.lang === "en" ? "Detected" : "已检测";
       const missing = state.lang === "en" ? "Not found" : "未找到";
-      $("#tool-paths").innerHTML = (res.editable || []).map((key) => `<label class="tool-path-row"><span>${esc(localizedText(TOOL_LABELS[key] || key))} <b class="${available[key] ? "on" : "off"}">${available[key] ? detected : missing}</b></span><input data-tool-key="${esc(key)}" value="${esc(res.paths?.[key] || "")}" spellcheck="false"></label>`).join("");
+      const saveBtn = $("#tool-save");
+      if (saveBtn) saveBtn.hidden = Boolean(res.read_only);
+      $("#tool-paths").innerHTML = res.read_only
+        ? `<p class="muted">${state.lang === "en" ? "Tool paths can only be changed by an administrator." : "本地工具路径仅管理员可修改。"}</p>`
+        : (res.editable || []).map((key) => `<label class="tool-path-row"><span>${esc(localizedText(TOOL_LABELS[key] || key))} <b class="${available[key] ? "on" : "off"}">${available[key] ? detected : missing}</b></span><input data-tool-key="${esc(key)}" value="${esc(res.paths?.[key] || "")}" spellcheck="false"></label>`).join("");
       const hd = (state.computeCaps || []).find((t) => t.id === "haddock");
       const hdOk = res.available?.haddock || hd?.available;
       $("#tool-status").textContent = hdOk
@@ -1901,7 +2508,18 @@
   async function downloadFromServer(url, filename) {
     const bridge = window.AndroidBridge;
     try {
-      const res = await fetch(url, { credentials: "same-origin" });
+      // First, get download grant token
+      const grantRes = await api("/api/v3/download-grant", {
+        method: "POST",
+        body: JSON.stringify({ path: url })
+      });
+
+      if (!grantRes.download_url) {
+        throw new Error("无法获取下载授权");
+      }
+
+      const downloadUrl = grantRes.download_url;
+      const res = await fetch(downloadUrl, { credentials: "same-origin" });
       if (!res.ok) throw new Error(`下载失败 (${res.status})`);
       const blob = await res.blob();
       const type = blob.type || "application/octet-stream";
@@ -2087,19 +2705,6 @@
     setPage("compute");
   }
 
-  async function changePassword(event) {
-    event.preventDefault();
-    const current_password = $("#pw-current").value;
-    const new_password = $("#pw-new").value;
-    try {
-      await api("/api/auth/password", { method: "POST", body: JSON.stringify({ current_password, new_password }) });
-      $("#pw-current").value = "";
-      $("#pw-new").value = "";
-      $("#pw-msg").textContent = "密码已更新。";
-      toast("密码已更新。");
-    } catch (err) { $("#pw-msg").textContent = err.message; }
-  }
-
   function assistantLineBreaks(text) {
     return String(text || "").split(/\n{2,}/).map((part) => `<p>${esc(part).replace(/\n/g, "<br>")}</p>`).join("");
   }
@@ -2175,12 +2780,15 @@
     const edgesHtml = edges.length ? `<details class="rag-details"><summary>${ragT("关系边", "Relation edges")} · ${edges.length}</summary><div class="rag-edges">${edges.slice(0, 16).map((edge) => `<div><code>${esc(edge.label || edge.predicate || "")}</code><span>${esc(edge.source || "")} → ${esc(edge.target || "")}</span><small>${esc(edge.status || "")}</small></div>`).join("")}</div><p class="fineprint">${ragT("关键词共现关系是待验证假设；流程/模型关系不等于实验证据。", "Keyword co-occurrence is a hypothesis; workflow/model edges are not experimental evidence.")}</p></details>` : "";
     const claims = (verification.claims || []).slice(0, 6);
     const verifyHtml = `<details class="rag-details"><summary>${ragT("逐句核验", "Claim verification")} · ${esc(verification.status || "—")} · ${Math.round(Number(verification.support_rate || 0) * 100)}%</summary><div class="rag-claims">${claims.map((claim) => `<div class="rag-claim ${claim.status === "supported" ? "ok" : "warn"}"><span>${claim.status === "supported" ? "✓" : "!"}</span><p>${esc(claim.claim)}</p><small>${esc((claim.citations || []).join(" "))}</small></div>`).join("") || `<p class="muted">${ragT("无逐句核验记录。", "No claim-level checks.")}</p>`}</div><p class="fineprint">${esc(verification.rule || "")}</p></details>`;
-    const actions = `<div class="rag-actions" data-rag-run="${esc(res.id || "")}">
-      <button class="btn ghost small" type="button" data-rag-action="approve">${ragT("审核通过", "Approve")}</button>
+    const reviewActions = isAdmin()
+      ? `<button class="btn ghost small" type="button" data-rag-action="approve">${ragT("审核通过", "Approve")}</button>
       <button class="btn ghost small" type="button" data-rag-action="reject">${ragT("驳回", "Reject")}</button>
+      <button class="btn ghost small" type="button" data-rag-action="rollback">${ragT("回滚并重查", "Rollback & retry")}</button>`
+      : "";
+    const actions = `<div class="rag-actions" data-rag-run="${esc(res.id || "")}">
+      ${reviewActions}
       <button class="btn ghost small" type="button" data-rag-action="feedback-up">${ragT("有帮助 +1", "Helpful +1")}</button>
       <button class="btn ghost small" type="button" data-rag-action="feedback-down">${ragT("无帮助 -1", "Not helpful -1")}</button>
-      <button class="btn ghost small" type="button" data-rag-action="rollback">${ragT("回滚并重查", "Rollback & retry")}</button>
     </div>`;
     answer.innerHTML = `
       <div class="rag-summary">
@@ -2205,7 +2813,13 @@
   async function loadRagQueue() {
     const box = $("#rag-queue-list");
     const count = $("#rag-queue-count");
+    const queue = $("#rag-review-queue");
     if (!box) return;
+    if (!isAdmin()) {
+      queue?.classList.add("hidden");
+      return;
+    }
+    queue?.classList.remove("hidden");
     try {
       const res = await api("/api/v3/rag/reviews?status=pending_review&limit=20");
       const items = res.items || [];
@@ -2243,6 +2857,10 @@
   async function loadAssistantHistory() {
     const box = $("#assistant-history");
     if (!box) return;
+    if (state.me?.shared) {
+      box.innerHTML = `<p class="muted">${state.lang === "en" ? "History is hidden for the shared account." : "共享账号不展示历史记录。"}</p>`;
+      return;
+    }
     const query = $("#assistant-history-search")?.value.trim() || "";
     try {
       const res = await api(`/api/v3/assistant/history?limit=300&q=${encodeURIComponent(query)}`);
@@ -2268,7 +2886,7 @@
     if (!question) { toast(ragT("请输入问题。", "Enter a question.")); return; }
     button.disabled = true;
     button.textContent = ragT("检索与核验中…", "Retrieving & verifying…");
-    answer.innerHTML = `<p class="muted"><span class="spinner"></span> ${ragT("先查本地 10,000 篇 OA + 图谱；证据不足再查外部 OA；随后逐句核验。27B 模型可能较慢…", "Searching local 10,000 OA + graph; falling back to external OA if needed; then verifying claims. The 27B model may be slow…")}</p>`;
+    answer.innerHTML = `<p class="muted"><span class="spinner"></span> ${ragT("先查本地 100 万+ 篇 OA + 图谱；证据不足再查外部 OA；随后逐句核验。27B 模型可能较慢…", "Searching 1M+ local OA records + graph; falling back to external OA if needed; then verifying claims. The 27B model may be slow…")}</p>`;
     try {
       const res = await api("/api/v3/rag/ask", { method: "POST", body: JSON.stringify({ question, max_iterations: 2 }) });
       renderRagResult(res);
@@ -2286,6 +2904,10 @@
     const runId = button.closest("[data-rag-run]")?.dataset.ragRun;
     const action = button.dataset.ragAction;
     if (!runId || !action) return;
+    if (action !== "feedback-up" && action !== "feedback-down" && !isAdmin()) {
+      toast(ragT("该审核操作仅管理员可用。", "Only administrators can review or roll back runs."));
+      return;
+    }
     if (action === "rollback") {
       const note = window.prompt(ragT("回滚原因/补充检索词（可留空）", "Rollback reason / extra search terms (optional)"), "");
       if (note === null) return;
@@ -2360,6 +2982,12 @@
   }
 
   async function loadNotes() {
+    const card = $("#notes-card");
+    if (!isAdmin()) {
+      card?.classList.add("hidden");
+      return;
+    }
+    card?.classList.remove("hidden");
     const select = $("#notes-select");
     const status = $("#notes-status");
     if (!select) return;
@@ -2433,7 +3061,7 @@
     $("#notes-select")?.addEventListener("change", (event) => readNote(event.target.value));
     $("#notes-refresh")?.addEventListener("click", loadNotes);
     setInterval(() => {
-      if (state.page !== "guide" || !$("#notes-auto")?.checked) return;
+      if (!isAdmin() || state.page !== "guide" || !$("#notes-auto")?.checked) return;
       const path = $("#notes-select")?.value;
       if (path && !$("#assistant-form button[type=submit]")?.disabled) readNote(path);
     }, 15000);
@@ -2442,12 +3070,13 @@
   function swipe() {
     let x0 = null, y0 = null;
     const main = $("#main");
+    if (!main) return;
     main.addEventListener("touchstart", (e) => {
-      if (e.touches.length !== 1) return;
+      if (!state.swipeTabs || e.touches.length !== 1) return;
       x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
     }, { passive: true });
     main.addEventListener("touchend", (e) => {
-      if (x0 == null || !e.changedTouches.length) return;
+      if (!state.swipeTabs || x0 == null || !e.changedTouches.length) return;
       const dx = e.changedTouches[0].clientX - x0;
       const dy = e.changedTouches[0].clientY - y0;
       x0 = null; y0 = null;
@@ -3073,7 +3702,7 @@
     return { loadUrl, loadText, reset, fit };
   })();
 
-  window.bioforge = { api, toast, moleculeViewer };
+  window.bioforge = { api, toast, moleculeViewer, state, isAdmin };
 
   const I18N_EN = {
     "设计工作台": "Design Studio", "案例库": "Case Library", "在线证据": "Evidence",
@@ -3164,7 +3793,7 @@
     "不会再用 quercetin 代替。若只想做蛋白短 MD，请关闭对接/QM 后另行确认。": "Quercetin will not be substituted silently. For protein-only short MD, disable docking/QM and confirm explicitly.",
     "当前本地映射包括": "Current local mappings:",
     "登录工作台": "Sign in", "用户名": "Username", "密码": "Password", "进入 Studio": "Enter Studio",
-    "修改服务器地址": "Change server address", "连接中": "Connecting", "v3.4.0 · 本地优先": "v3.4.0 · local-first",
+    "修改服务器地址": "Change server address", "连接中": "Connecting", "v3.8.0 · 本地优先": "v3.8.0 · local-first",
     "资源与全文入口": "Resources and full-text access", "打开完整资源库": "Open full resource directory",
     "一组": "set", "生成方案": "Generate plan", "正在组合配方与评估相互作用": "Composing formulations and evaluating interactions",
     "IR · UV-Vis · 荧光 · MS · NMR 参考入口": "IR · UV-Vis · fluorescence · MS · NMR reference entry points",
@@ -3183,7 +3812,7 @@
     "快速开始": "Quick start", "设计结果": "Design results", "3D 与计算": "3D and compute", "文献库": "Literature", "故障排查": "Troubleshooting",
     "回答会引用应用内指南与资源政策；不确定时会明确说明。": "Answers cite the in-app guide and resource policy; uncertainty is stated explicitly.",
     "问 BioForge（证据检索）": "Ask BioForge (evidence-grounded)",
-    "先查本地 10,000 篇 OA 文献与知识图谱；证据不足时才调用 Europe PMC/OpenAlex 公共 API，并由 LangGraph 做检索—核验循环。所有回答进入人工审核队列，可回滚、修订和反馈；不要输入密码、Token、患者数据或未公开数据。": "Searches the local 10,000-paper OA library and knowledge graph first; only uses Europe PMC/OpenAlex when evidence is insufficient, with a LangGraph retrieve-and-verify loop. Every answer enters human review and can be rolled back, revised or rated. Never enter passwords, tokens, patient data or unpublished data.",
+    "先查本地 100 万+ 篇 OA 文献与知识图谱；证据不足时才调用 Europe PMC/OpenAlex 公共 API，并由 LangGraph 做检索—核验循环。所有回答进入人工审核队列，可回滚、修订和反馈；不要输入密码、Token、患者数据或未公开数据。": "Searches the local 1M+ OA library and knowledge graph first; only uses Europe PMC/OpenAlex when evidence is insufficient, with a LangGraph retrieve-and-verify loop. Every answer enters human review and can be rolled back, revised or rated. Never enter passwords, tokens, patient data or unpublished data.",
     "例如：槲皮素与乳清蛋白相互作用的证据强度如何？": "e.g. how strong is the evidence for quercetin–whey protein interactions?",
     "回答会显示证据、图谱标签、质量分级、核验结果与审核按钮；证据不足时会明确警告。": "Answers show evidence, graph labels, quality grade, verification and review controls; weak evidence is warned explicitly.",
     "检索并回答": "Search & answer",
@@ -3219,7 +3848,7 @@
     "打开原始入口": "Open source",
     "仅题录信息。": "Metadata only.",
     "关键词共现关系是待验证假设；流程/模型关系不等于实验证据。": "Keyword co-occurrence is a hypothesis; workflow/model edges are not experimental evidence.",
-    "先查本地 10,000 篇 OA + 图谱；证据不足再查外部 OA；随后逐句核验。27B 模型可能较慢…": "Searching local 10,000 OA + graph; falling back to external OA if needed; then verifying claims. The 27B model may be slow…",
+    "先查本地 100 万+ 篇 OA + 图谱；证据不足再查外部 OA；随后逐句核验。27B 模型可能较慢…": "Searching 1M+ local OA records + graph; falling back to external OA if needed; then verifying claims. The 27B model may be slow…",
     "加载笔记列表…": "Loading note list…", "选择一篇笔记查看只读内容。": "Select a note to read it.",
     "账户与系统": "Account and system", "App 服务器": "App server", "当前地址": "Current address", "当前用户": "Current user",
     "当前密码": "Current password", "新密码（≥ 8 位）": "New password (≥ 8 characters)", "更新密码": "Update password",
@@ -3428,13 +4057,13 @@
     "从计算结果中可直接打开 receptor.pdb、poses.pdbqt、md.gro；多构象文件会显示构象选择器。": "Open receptor.pdb, poses.pdbqt or md.gro directly from results; multi-model files show a model selector.",
     "先导入 CSV/JSON，明确标记实测、文献、模拟或合成来源。训练使用交叉验证；合成数据必须显式勾选。贝叶斯优化只会在训练范围内搜索，不会外推。": "Import CSV/JSON and label sources as measured, literature, simulated or synthetic. Training uses cross-validation; synthetic data requires an explicit checkbox. Bayesian optimisation searches only within the training range and never extrapolates.",
     "预测区间与 EI 是统计辅助，不是实验保证。回灌实测会更新数据哈希与模型版本。": "Prediction intervals and EI are statistical aids, not experimental guarantees. Feeding back measurements updates the data hash and model version.",
-    "本地库当前含 10,000 篇 Europe PMC OA 元数据、25,000+ 文本块和 Obsidian 笔记。检索使用 SQLite FTS5/BM25，不需要联网。": "The local library contains 10,000 Europe PMC OA records, 25,000+ text chunks and Obsidian notes. Search uses SQLite FTS5/BM25 and works offline.",
+    "本地库当前含 1,012,291 篇 Europe PMC OA 元数据、251 万+ 文本块和 Obsidian 笔记。检索优先使用 PostgreSQL 全文索引，SQLite FTS5/BM25 作为离线回退。": "The local library contains 1,012,291 Europe PMC OA records, 2.5M+ text chunks and Obsidian notes. Search uses PostgreSQL full-text first, with SQLite FTS5/BM25 as the offline fallback.",
     "标签映射：标题/摘要规则 → topic；MeSH → mesh/…；作者关键词 → keyword/…；化合物 → chemical/…。Obsidian 笔记位于服务器数据目录的obsidian/<year>/。": "Tag mapping: title/abstract rules → topic; MeSH → mesh/…; author keywords → keyword/…; compounds → chemical/…. Obsidian notes live under obsidian/<year>/ in the server data directory.",
     "手机打不开：确认地址是电脑局域网 IP 和 8010 端口；127.0.0.1只指手机自己。检查防火墙与同一 Wi-Fi。": "Phone cannot connect: confirm the computer LAN IP and port 8010; 127.0.0.1 points to the phone itself. Check the firewall and that both devices share Wi-Fi.",
     "Internal Server Error：查看logs/bioforge.log或logs/server-v3.log；生物设计缺少 ID 的问题已在 3.2 修复。": "Internal Server Error: check logs/bioforge.log or logs/server-v3.log; missing biologic design IDs were fixed in 3.2.",
     "计算失败：在“机制计算”展开本地软件接口，检查 Vina/GROMACS/CP2K 路径；超时只保护单步。": "Calculation failed: expand Local tool paths in Mechanism and check Vina/GROMACS/CP2K paths; timeouts protect individual steps only.",
     "数据备份：备份runtime/、Lab 数据库与文献数据目录；不要把runtime/.token或密码提交到仓库。": "Backup: back up runtime/, the Lab database and literature data; never commit runtime/.token or passwords.",
-    "主库为 PostgreSQL 16 + pgvector；当前已同步10,000条文献元数据、25,062个文本块、48,544个图谱实体和76,954条边。页面“资源库”列出全部公开/许可来源、许可说明和官方跳转链接。": "The primary database is PostgreSQL 16 + pgvector; it currently syncs 10,000 literature records, 25,062 text chunks, 48,544 graph entities and 76,954 edges. Resources lists every public/licensed source, licence note and official link.",
+    "主库为 PostgreSQL 16 + pgvector；当前已同步 1,012,291 条文献元数据、2,517,719 个文本块、2,730,172 个图谱实体和 6,791,522 条边。页面“资源库”列出全部公开/许可来源、许可说明和官方跳转链接。": "The primary database is PostgreSQL 16 + pgvector; it currently holds 1,012,291 literature records, 2,517,719 text chunks, 2,730,172 graph entities and 6,791,522 edges. Resources lists every public/licensed source, licence note and official link.",
     "pgvector 字段已建立但尚未生成嵌入向量；文献检索当前使用 PostgreSQL 全文索引，失败时回退到本地 SQLite FTS5。开放获取解析只调用 Crossref、Europe PMC、Unpaywall 等合法接口。": "pgvector columns exist but embeddings are not generated yet; literature search uses PostgreSQL full-text search and falls back to SQLite FTS5. OA resolution calls only legal APIs such as Crossref, Europe PMC and Unpaywall.",
     "Sci-Hub、付费墙绕过、验证码规避和未授权批量下载不提供。机构资源请使用学校官方 SSO/EZproxy/CARSI 登录；软件不收集账号密码。": "Sci-Hub, paywall bypass, CAPTCHA circumvention and unauthorised bulk downloads are not provided. Use official SSO/EZproxy/CARSI for institutional access; the app collects no credentials.",
     "配方、模型、对接、MD、QM 和文献检索均为研究与设计决策支持。": "Formulations, models, docking, MD, QM and literature search are research and design-decision support only.",
@@ -3445,7 +4074,7 @@
     "浏览器使用 HttpOnly 会话 Cookie。外部脚本/AutoDL 可使用服务器生成的 API Token：": "The browser uses an HttpOnly session cookie. External scripts/AutoDL can use a server-generated API token:",
     "Token 只用于 API 鉴权，不是数据库密钥，也不会传给第三方；请保持 0600 权限，不要提交到仓库。": "The token is only for API authentication, not a database key, and is never sent to third parties; keep it at mode 0600 and never commit it.",
     "有许可/凭据要求的来源不会伪装成“已接入”；需要机构代理或 API key 的来源会明确标注。": "Sources requiring a licence or credentials are never presented as connected; institutional proxy or API-key requirements are labelled explicitly.",
-    "食品引擎 2.1.0-food · 生物引擎 1.0.0 · 模型实验室 3.4.0 · 文献库 3.4.0": "Food engine 2.1.0-food · Biologic engine 1.0.0 · Model Lab 3.4.0 · Literature 3.4.0",
+    "食品引擎 2.1.0-food · 生物引擎 1.0.0 · 模型实验室 3.8.0 · 文献库 3.8.0": "Food engine 2.1.0-food · Biologic engine 1.0.0 · Model Lab 3.8.0 · Literature 3.8.0",
     "全部硬约束通过": "All hard constraints pass", "约束存在区间风险": "Constraint ranges at risk",
     "存在未达标约束": "Unmet constraints", "证据等级": "Evidence grade",
     "决策指数，不是概率": "Decision index, not a probability", "这张结果怎么读？": "How to read this result",
@@ -4128,6 +4757,36 @@
     });
   }
 
+  function applyBottomBar(full) {
+    document.body.classList.toggle("compact-tabs", !full);
+    const toggle = $("#full-bottom-bar-toggle");
+    if (toggle) toggle.checked = !!full;
+  }
+
+  function initTouchSettings() {
+    let full = true;
+    try { full = localStorage.getItem("bioforge:fullBottomBar") !== "off"; } catch { /* ignore */ }
+    state.fullBottomBar = full;
+    applyBottomBar(full);
+    $("#full-bottom-bar-toggle")?.addEventListener("change", (event) => {
+      state.fullBottomBar = event.target.checked;
+      applyBottomBar(event.target.checked);
+      try { localStorage.setItem("bioforge:fullBottomBar", event.target.checked ? "on" : "off"); } catch { /* ignore */ }
+      toast(event.target.checked ? "已显示完整底部栏。" : "已切换为简化底部栏。");
+    });
+
+    let swipeOn = false;
+    try { swipeOn = localStorage.getItem("bioforge:swipeTabs") === "on"; } catch { /* ignore */ }
+    state.swipeTabs = swipeOn;
+    const swipeToggle = $("#swipe-tabs-toggle");
+    if (swipeToggle) swipeToggle.checked = swipeOn;
+    swipeToggle?.addEventListener("change", (event) => {
+      state.swipeTabs = event.target.checked;
+      try { localStorage.setItem("bioforge:swipeTabs", event.target.checked ? "on" : "off"); } catch { /* ignore */ }
+      toast(event.target.checked ? "已开启左右滑动切换标签页。" : "已关闭左右滑动切换。");
+    });
+  }
+
   function sanitizedFields(form) {
     const fields = {};
     Array.from(form.querySelectorAll("input, textarea, select")).forEach((el) => {
@@ -4161,6 +4820,10 @@
   async function loadInputHistory() {
     const box = $("#input-history-list");
     if (!box) return;
+    if (state.me?.shared) {
+      box.innerHTML = '<span class="muted">共享账号不展示个人输入历史。</span>';
+      return;
+    }
     try {
       const res = await api("/api/v3/input-log?limit=60");
       const items = res.items || [];
@@ -4176,6 +4839,14 @@
   }
 
   function openAssistantModal() {
+    if (!$("#assistant-modal")) {
+      setPage("guide");
+      setTimeout(() => {
+        $("#assistant-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        $("#assistant-question")?.focus({ preventScroll: true });
+      }, 280);
+      return;
+    }
     $("#assistant-modal")?.classList.remove("hidden");
     loadModalAssistantStatus();
     loadModalAssistantHistory();
@@ -4203,6 +4874,10 @@
   async function loadModalAssistantHistory() {
     const box = $("#assistant-modal-history-list");
     if (!box) return;
+    if (state.me?.shared) {
+      box.innerHTML = '<p class="muted">共享账号不展示历史记录。</p>';
+      return;
+    }
     try {
       const res = await api("/api/v3/assistant/history?limit=100");
       const items = res.items || [];
@@ -4228,7 +4903,8 @@
     answer.innerHTML = '<p class="muted">本地模型正在读取指南、软件事实和本轮问题…</p>';
     try {
       const res = await api("/api/v3/assistant/ask", { method: "POST", body: JSON.stringify({ question }) });
-      answer.innerHTML = `<div class="rag-answer-text">${assistantLineBreaks(res.answer || "")}</div><p class="meta">模型 ${esc(res.model || "")} · 已保存到 ${esc(res.saved_to || "")} · 仅当前用户可见</p>`;
+      const savedNote = isAdmin() && res.saved_to ? ` · 已保存到 ${esc(res.saved_to)}` : "";
+      answer.innerHTML = `<div class="rag-answer-text">${assistantLineBreaks(res.answer || "")}</div><p class="meta">模型 ${esc(res.model || "")}${savedNote} · 仅当前用户可见</p>`;
       input.value = "";
       await loadModalAssistantHistory();
     } catch (err) {
@@ -4248,7 +4924,7 @@
         method: "POST",
         body: JSON.stringify({ text, page: state.page, kind: "assistant_modal", contact: $("#feedback-contact").value.trim() }),
       });
-      status.textContent = `已保存到 ${res.saved_to}`;
+      status.textContent = isAdmin() && res.saved_to ? `已保存到 ${res.saved_to}` : "反馈已保存。";
       $("#feedback-text").value = "";
       toast("反馈已保存。");
     } catch (err) {
@@ -4300,6 +4976,10 @@
 
   async function init() {
     window.__bioforgeReady = true;
+    if (!state.welcomeDone) {
+      state.welcomeDone = true;
+      initWelcomeAnimation();
+    }
     initTheme();
     makeGuideCollapsible();
     modeButtons();
@@ -4312,14 +4992,7 @@
     });
     $("#design-form").addEventListener("submit", submitDesign);
     $$("#quick-prompts .chip").forEach((c) => c.addEventListener("click", () => { $("#design-query").value = c.dataset.q; submitDesign(); }));
-    $("#login-form").addEventListener("submit", login);
-    $("#open-register")?.addEventListener("click", openRegisterModal);
-    $("#register-close")?.addEventListener("click", closeRegisterModal);
-    $("#register-back")?.addEventListener("click", closeRegisterModal);
-    $("#send-code")?.addEventListener("click", sendRegisterCode);
-    $("#register-form")?.addEventListener("submit", registerAccount);
-    $("#register-modal")?.addEventListener("click", (event) => { if (event.target === $("#register-modal")) closeRegisterModal(); });
-    $("#assistant-fab")?.addEventListener("click", openAssistantModal);
+    initAuthScreens();
     $("#assistant-modal-close")?.addEventListener("click", closeAssistantModal);
     $("#assistant-modal")?.addEventListener("click", (event) => { if (event.target === $("#assistant-modal")) closeAssistantModal(); });
     $("#assistant-modal-form")?.addEventListener("submit", askModalAssistant);
@@ -4327,10 +5000,12 @@
     $("#input-history-refresh")?.addEventListener("click", loadInputHistory);
     $("#admin-users-refresh")?.addEventListener("click", loadAdminUsers);
     initPinchZoom();
+    initTouchSettings();
     initInputLogging();
     bindCollapseControls();
     $("#logout-btn")?.addEventListener("click", logout);
     $("#account-btn")?.addEventListener("click", () => setPage("settings"));
+    $("#sidebar-avatar")?.addEventListener("click", () => setPage("settings"));
     $("#resource-chip")?.addEventListener("click", (event) => {
       event.stopPropagation();
       const box = $("#resource-popover");
@@ -4360,7 +5035,6 @@
     $("#institution-modal")?.addEventListener("click", (event) => {
       if (event.target === $("#institution-modal")) $("#institution-modal").classList.add("hidden");
     });
-    $("#password-form")?.addEventListener("submit", changePassword);
     $("#server-settings-btn")?.addEventListener("click", () => window.AndroidBridge?.openServerSettings());
     $("#native-server-btn")?.addEventListener("click", () => window.AndroidBridge?.openServerSettings());
     refreshNativeServer();
@@ -4436,10 +5110,12 @@
       showApp();
       await bootData();
     } catch (err) {
-      if (err.message !== "unauthorized") {
-        const offline = err instanceof TypeError || /fetch|network|failed/i.test(err.message || "");
-        showLogin(offline ? "无法连接服务器：请确认电脑服务已启动、手机与电脑在同一 Wi-Fi，并修改服务器地址。" : err.message);
+      if (err.message === "unauthorized") {
+        showWelcome();
+        return;
       }
+      const offline = err instanceof TypeError || /fetch|network|failed/i.test(err.message || "");
+      showLogin(offline ? "无法连接服务器：请确认电脑服务已启动、手机与电脑在同一 Wi-Fi，并修改服务器地址。" : err.message);
     }
   }
 

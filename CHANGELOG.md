@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.8.0 — 2026-12-23
+
+- 设计前置判断：`/api/v3/design/preflight`、`/api/v3/design/gated`、`/api/v3/design/feedback`，含领域识别、约束提取、本地证据匹配与训练语料记录。
+- 认证增强：忘记密码（短信验证码 + 可选密保）、密保设置、头像上传（≤10 MB、≤2500 万像素，服务端转 512×512 PNG）、15 分钟单路径 HMAC 下载授权。
+- 文献规模与性能：Europe PMC OA 采集并同步 1,012,291 篇、2,517,719 文本块、2,730,172 实体、6,791,522 边；检索 FTS 优先、仅零结果 3.5 秒超时回退；统计加内存+磁盘缓存。
+- 安全加固：工具路径读写仅管理员；笔记、RAG 审核队列/权重、知识候选、模型训练/反馈导出与实验室数据集删除仅管理员；非管理员 JSON 响应统一脱敏服务器本地路径和数据库连接串；公共共享账号禁止自助改密和密保并隐藏个人反馈/输入/助手历史；工具/设计/实验/助手/文献 API 限流按真实客户端 IP 分桶；HTTPS 下会话 Cookie 自动 `Secure`；新增 CSP、HSTS、CORP 等安全头；限制大请求体和头像像素数；RAG 对 LangChain 版本差异加兼容垫片。
+- 部署与 Git：`.gitignore` 忽略数据库、runtime、日志和 `.env`；启动/采集脚本改为从环境变量或 `.env` 读取数据库连接，不提交口令；PostgreSQL 容器端口仅绑定 `127.0.0.1:5433`；Web 资源 `r7` 同步到 Android/iOS 目录（登录框不再预填管理员用户名），继续兼容 3.4 移动壳。
+
 ## 3.4.0 — 2026-11-05
 
 - 多用户：手机号验证码注册、PBKDF2 账户、停用/恢复、管理员用户列表、每用户助手/反馈/输入历史；未配置短信网关时验证码写入 `runtime/sms/outbox.jsonl`，不伪装真实短信。
@@ -66,7 +74,7 @@
 - 多受体×多配体对接：`/api/v2/compute/jobs` 接受 `receptors`/`ligands`（PDB ID、本地文件、配体名或 SMILES），笛卡尔积最多 12 对；每对独立准备/对接，按 Vina 亲和力排名，生成 `pairs/NN_*/complex.pdb`、根 `complex.pdb`、`screening.csv`、`report.html`。
 - `advanced_scope`（`representative`/`all`）：复合物 MD 按选定 pair 运行；蛋白-only 模式按唯一受体、CP2K 按唯一配体运行。默认代表项，避免重复计算。
 - `/api/v3/assistant/status|ask|history`：本机 Ollama（`qwen3.8:27b`）问答，限流 8 次/60 秒，历史写入 `runtime/assistant/history.jsonl` 并月度备份；系统提示禁止凭据、Sci-Hub 和编造结果。
-- `/api/v3/notes`、`/api/v3/notes/read`：Obsidian 只读 Markdown 列表/读取，默认 `/media/h3c/Win11Pro X64/data/literature/obsidian/00-BioForge`，2 MB 上限和路径穿越防护。
+- `/api/v3/notes`、`/api/v3/notes/read`：Obsidian 只读 Markdown 列表/读取，默认 `/media/$USER/Win11Pro X64/data/literature/obsidian/00-BioForge`，2 MB 上限和路径穿越防护。
 - 复合物 MD 默认 EM 步数提高到 5000，并在首轮未收敛时自动追加一次 EM；实测 1BEB+quercetin 首轮 5000 步 Fmax 仍 5707.8，二次 244 步收敛到 456.8。
 - 真实受体-配体复合物 MD：`md_mode=complex`（默认）用 RDKit 把对接 pose 映射到配体模板，ACPYPE 生成 GAFF2/AM1-BCC 拓扑，与 amber99sb-ildn 蛋白拓扑合并，经溶剂化、`genion -neutral`、EM 和短 NVT 运行；报告配体电荷、原子数、离子、EM/MD 势能、配体漂移/RMSD/最近蛋白接触距离。ACPYPE/拓扑失败时显式回退到蛋白-only。
 - 3D 查看器新增二级结构、残基极性、序列彩虹、B-factor、深度着色；蛋白/核酸全序列按链分组，配体单独列出；支持作业 `complex.pdb` 直接加载。

@@ -17,7 +17,7 @@ from xml.etree import ElementTree as ET
 
 import httpx
 
-DEFAULT_ROOT = Path("/media/h3c/Win11Pro X64/data/literature")
+DEFAULT_ROOT = Path("/media") / Path.home().name / "Win11Pro X64/data/literature"
 EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
 USER_AGENT = "BioForgeLiterature/1.0 (+local research; metadata and OA only)"
 DEFAULT_QUERIES = [

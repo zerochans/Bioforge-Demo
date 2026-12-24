@@ -253,30 +253,38 @@ def search_literature(query: str, limit: int = 8) -> list[dict[str, Any]]:
         return []
     limit = max(1, min(50, int(limit)))
     with connect() as conn, conn.cursor() as cur:
-        try:
-            cur.execute("""
-                SELECT id, source, doi, pmid, pmcid, title, abstract, authors, journal, year, license,
-                       is_oa, landing_url, pdf_url, category, tags, mesh, keywords, chemicals,
-                       ts_rank(tsv, websearch_to_tsquery('simple', %s)) AS rank
-                FROM literature_records
-                WHERE tsv @@ websearch_to_tsquery('simple', %s)
-                   OR title ILIKE %s
-                   OR abstract ILIKE %s
-                ORDER BY rank DESC, year DESC NULLS LAST
-                LIMIT %s
-            """, (q, q, f"%{q}%", f"%{q}%", limit))
-            rows = cur.fetchall()
-        except Exception:
-            cur.execute("""
-                SELECT id, source, doi, pmid, pmcid, title, abstract, authors, journal, year, license,
-                       is_oa, landing_url, pdf_url, category, tags, mesh, keywords, chemicals,
-                       0::float AS rank
-                FROM literature_records
-                WHERE title ILIKE %s OR abstract ILIKE %s
-                ORDER BY year DESC NULLS LAST
-                LIMIT %s
-            """, (f"%{q}%", f"%{q}%", limit))
-            rows = cur.fetchall()
+        # Full-text first: the GIN index answers this in milliseconds even at 1M rows.
+        # The old OR title ILIKE '%...%' forced a sequential scan (tens of seconds).
+        cur.execute("""
+            SELECT id, source, doi, pmid, pmcid, title, abstract, authors, journal, year, license,
+                   is_oa, landing_url, pdf_url, category, tags, mesh, keywords, chemicals,
+                   ts_rank(tsv, websearch_to_tsquery('simple', %s)) AS rank
+            FROM literature_records
+            WHERE tsv @@ websearch_to_tsquery('simple', %s)
+            ORDER BY rank DESC, year DESC NULLS LAST
+            LIMIT %s
+        """, (q, q, limit))
+        rows = cur.fetchall()
+        if not rows:
+            # Last resort for unstemmed/CJK words: bounded substring scan so a
+            # miss can never stall a request for half a minute.
+            try:
+                cur.execute("SAVEPOINT ilike_fallback")
+                cur.execute("SET LOCAL statement_timeout = '3500ms'")
+                cur.execute("""
+                    SELECT id, source, doi, pmid, pmcid, title, abstract, authors, journal, year, license,
+                           is_oa, landing_url, pdf_url, category, tags, mesh, keywords, chemicals,
+                           0::float AS rank
+                    FROM literature_records
+                    WHERE title ILIKE %s OR abstract ILIKE %s
+                    ORDER BY year DESC NULLS LAST
+                    LIMIT %s
+                """, (f"%{q}%", f"%{q}%", limit))
+                rows = cur.fetchall()
+                cur.execute("RELEASE SAVEPOINT ilike_fallback")
+            except Exception:
+                cur.execute("ROLLBACK TO SAVEPOINT ilike_fallback")
+                rows = []
     items = []
     for row in rows:
         item = dict(row)

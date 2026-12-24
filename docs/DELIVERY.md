@@ -42,7 +42,7 @@
 
 日期：2026-11-02  
 版本：BioForge Studio 3.2.2  
-目录：`/home/h3c/md-agent/bioforge/v3.0.0`  
+目录：`$HOME/md-agent/bioforge/v3.0.0`
 GitHub：<https://github.com/zerochans/Bioforge-Demo>
 
 ## 最终产物
@@ -98,15 +98,15 @@ GitHub：<https://github.com/zerochans/Bioforge-Demo>
 ## 当前运行状态
 
 - 服务：`0.0.0.0:8010`，health `version=3.2.2`、`lab_version=3.2.2`、`mode=food+biologic+lab`
-- LAN：`http://10.194.51.41:8010/`（以 `hostname -I` 当前值为准）
+- LAN：`http://<server-lan-ip>:8010/`（以 `hostname -I` 当前值为准）
 - PID：`3630499`，记录在 `runtime/bioforge-8010.pid`
 - 日志：`runtime/uvicorn-8010.log`
 - 登录：`admin` / `bioforge-demo`，凭据文件 `runtime/login.txt`；**交付客户前必须修改**
 - PostgreSQL：`127.0.0.1:5432`，容器 `bioforge-db`，`10,000` 篇文献、`25,062` 文本块、`48,544` 实体、`76,954` 边、`187 MB`
 - 向量：`literature_chunks.embedding` 为 `vector(1024)`，当前 `0` 条，尚无向量召回/HNSW
 - 8003：已释放给 RustDesk（当前 PID `274622`，会随服务重启变化），不要再把 BioForge 改回 8003
-- 文献库：`/media/h3c/Win11Pro X64/data/literature`，10,000 篇 OA、25,062 块、12 篇全文
-- Obsidian：`/media/h3c/Win11Pro X64/data/literature/obsidian/00-BioForge`，10 篇只读笔记
+- 文献库：`/media/$USER/Win11Pro X64/data/literature`，10,000 篇 OA、25,062 块、12 篇全文
+- Obsidian：`/media/$USER/Win11Pro X64/data/literature/obsidian/00-BioForge`，10 篇只读笔记
 - 助手：Ollama `127.0.0.1:11434`，模型 `qwen3.8:27b`，历史 `runtime/assistant/history.jsonl`
 - 计算运行目录：`runtime/compute/`；模型 artifact：`runtime/models/lab/`
 - Secret：`runtime/secrets/postgres.env`、`contact.env`（0600）；不得复制到 Web/APK/文档
@@ -114,9 +114,9 @@ GitHub：<https://github.com/zerochans/Bioforge-Demo>
 ## 启动
 
 ```bash
-cd /home/h3c/md-agent/bioforge/v3.0.0
+cd $HOME/md-agent/bioforge/v3.0.0
 ./scripts/start_postgres.sh
-PYTHON=/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python ./scripts/run_server.sh
+PYTHON=$HOME/softwares/anaconda3/envs/molecule_tools/bin/python ./scripts/run_server.sh
 ```
 
 公网/远程访问见 `docs/DEPLOYMENT.md`。不要直接暴露 `http://IP:8010` 和默认密码。

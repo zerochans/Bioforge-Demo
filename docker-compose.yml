@@ -2,9 +2,7 @@ services:
   db:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
-    env_file:
-      - path: .env
-        required: false
+    env_file: .env
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-bioforge}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -16,8 +14,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
-    expose:
-      - "5432"
+    ports:
+      - "127.0.0.1:5433:5432"
 
   app:
     build:
@@ -29,9 +27,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    env_file:
-      - path: .env
-        required: false
+    env_file: .env
     environment:
       BIOFORGE_HOST: 0.0.0.0
       BIOFORGE_PORT: 8010

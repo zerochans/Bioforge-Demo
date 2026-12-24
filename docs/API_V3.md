@@ -301,7 +301,7 @@ FastAPI 参数校验错误使用标准 `{"detail": [...]}`，没有 `code`。
 `PUT /api/v3/tools`
 
 ```json
-{"paths": {"haddock": "/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/haddock3"}}
+{"paths": {"haddock": "$HOME/softwares/anaconda3/envs/molecule_tools/bin/haddock3"}}
 ```
 
 - 只更新提交的键；路径必须是绝对路径。

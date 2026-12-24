@@ -61,7 +61,8 @@ def test_registration_feedback_inputs_password_and_disable(client, tmp_path):
         json={"text": "希望增加文献导入。", "page": "resources", "kind": "feature"},
     )
     assert feedback.status_code == 200, feedback.text
-    assert Path(feedback.json()["saved_to"]).exists()
+    assert feedback.json()["saved_to"] == "server-local (private)"
+    assert list((tmp_path / "runtime" / "users").glob("*/feedback/*.md"))
 
     logged = client.post(
         "/api/v3/input-log",

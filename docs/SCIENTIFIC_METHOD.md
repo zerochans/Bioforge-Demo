@@ -215,10 +215,10 @@ Vina/GROMACS/CP2K 是独立的分子机制探索：
 ## 12. 复现
 
 ```bash
-cd /home/h3c/md-agent/bioforge/v2.1.0
-/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python -m pytest -q
-/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python scripts/build_composition.py \
-  --sr-json /tmp/opencode/fdc/FoodData_Central_sr_legacy_food_json_2018-04.json
+cd $HOME/md-agent/bioforge/v2.1.0
+$HOME/softwares/anaconda3/envs/molecule_tools/bin/python -m pytest -q
+$HOME/softwares/anaconda3/envs/molecule_tools/bin/python scripts/build_composition.py \
+  --sr-json data/fdc/FoodData_Central_sr_legacy_food_json_2018-04.json
 ```
 
 FDC 快照可通过以下地址重建：

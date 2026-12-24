@@ -2,7 +2,13 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="$ROOT/runtime/secrets/postgres.env"
-PYTHON="${PYTHON:-/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python}"
+if [ -z "${PYTHON:-}" ]; then
+  if [ -x "$HOME/softwares/anaconda3/envs/molecule_tools/bin/python" ]; then
+    PYTHON="$HOME/softwares/anaconda3/envs/molecule_tools/bin/python"
+  else
+    PYTHON="python3"
+  fi
+fi
 if [ ! -f "$ENV_FILE" ]; then
   umask 077
   PW="$(openssl rand -hex 24)"

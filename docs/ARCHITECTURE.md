@@ -33,7 +33,7 @@ backend/app_v3.py :8010（默认 0.0.0.0）
 scripts/literature_pipeline.py
         │  Europe PMC REST（OPEN_ACCESS:Y）
         ▼
-/media/h3c/Win11Pro X64/data/literature/
+/media/$USER/Win11Pro X64/data/literature/
    ├─ bioforge_literature.db（papers / FTS5 / chunks / entities / edges）
    ├─ obsidian/<year>/*.md
    ├─ fulltext/<paper_id>.md

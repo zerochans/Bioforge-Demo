@@ -20,8 +20,8 @@ v3.1.0 在 v3.0.0 的 Model Lab 之上，新增手机局域网直连、参数化
 ## 1. 启动与 LAN
 
 ```bash
-cd /home/h3c/md-agent/bioforge/v3.0.0
-PYTHON=/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python ./scripts/run_server.sh
+cd $HOME/md-agent/bioforge/v3.0.0
+PYTHON=$HOME/softwares/anaconda3/envs/molecule_tools/bin/python ./scripts/run_server.sh
 ```
 
 `scripts/run_server.sh` 现在：
@@ -42,7 +42,7 @@ curl -s http://127.0.0.1:8010/api/health
 ## 2. Android
 
 ```bash
-cd /home/h3c/md-agent/bioforge/v3.0.0
+cd $HOME/md-agent/bioforge/v3.0.0
 ANDROID_SDK_ROOT="$PWD/android/sdk" bash android/build_apk.sh
 adb install -r dist/BioForgeStudio-3.1.0.apk
 ```
@@ -75,10 +75,10 @@ adb install -r dist/BioForgeStudio-3.1.0.apk
 
 ## 5. 文献库
 
-默认根目录：`/media/h3c/Win11Pro X64/data/literature`。
+默认根目录：`/media/$USER/Win11Pro X64/data/literature`。
 
 ```bash
-PY=/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python
+PY=$HOME/softwares/anaconda3/envs/molecule_tools/bin/python
 $PY scripts/literature_pipeline.py stats
 $PY scripts/literature_pipeline.py search 'beta-lactoglobulin quercetin' --limit 5
 ```
@@ -92,7 +92,7 @@ $PY scripts/literature_pipeline.py search 'beta-lactoglobulin quercetin' --limit
 ## 6. 验证
 
 ```bash
-/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python -m pytest tests -q
+$HOME/softwares/anaconda3/envs/molecule_tools/bin/python -m pytest tests -q
 ```
 
 预期 `30 passed`。

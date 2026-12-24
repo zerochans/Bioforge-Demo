@@ -5,8 +5,8 @@
 v1.0.0 保持不变：
 
 ```
-/home/h3c/md-agent/bioforge/              # v1 根目录，端口 8000
-/home/h3c/md-agent/bioforge/v2.0.0/       # v2，端口 8001
+$HOME/md-agent/bioforge/              # v1 根目录，端口 8000
+$HOME/md-agent/bioforge/v2.0.0/       # v2，端口 8001
 ```
 
 v2 不会覆盖 v1 的 `backend/`、`web/`、`dist/BioForgeStudio-1.0.0.apk` 或 `runtime/`。两个版本可以同时运行。
@@ -14,8 +14,8 @@ v2 不会覆盖 v1 的 `backend/`、`web/`、`dist/BioForgeStudio-1.0.0.apk` 或
 ## 2. 启动 v2
 
 ```bash
-cd /home/h3c/md-agent/bioforge/v2.0.0
-PYTHON=/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python ./scripts/run_server.sh
+cd $HOME/md-agent/bioforge/v2.0.0
+PYTHON=$HOME/softwares/anaconda3/envs/molecule_tools/bin/python ./scripts/run_server.sh
 ```
 
 打开 <http://127.0.0.1:8001/>。
@@ -98,8 +98,8 @@ v1 的 `runtime/jobs/` 不会被修改。若要从 v1 迁移已经生成的设�
 停止 v2 服务，继续使用 v1：
 
 ```bash
-cd /home/h3c/md-agent/bioforge
-/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
+cd $HOME/md-agent/bioforge
+$HOME/softwares/anaconda3/envs/molecule_tools/bin/python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
 ```
 
 v1 文件和 APK 均未被覆盖。

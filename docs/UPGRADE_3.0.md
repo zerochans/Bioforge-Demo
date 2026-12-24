@@ -29,14 +29,14 @@ joblib>=1.3
 scikit-learn、numpy 已在 v1/v2 依赖中。安装：
 
 ```bash
-cd /home/h3c/md-agent/bioforge/v3.0.0
-/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python -m pip install -r requirements.txt
+cd $HOME/md-agent/bioforge/v3.0.0
+$HOME/softwares/anaconda3/envs/molecule_tools/bin/python -m pip install -r requirements.txt
 ```
 
 检查：
 
 ```bash
-/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python - <<'PY'
+$HOME/softwares/anaconda3/envs/molecule_tools/bin/python - <<'PY'
 import pandas, joblib, sklearn
 print(pandas.__version__, joblib.__version__, sklearn.__version__)
 PY
@@ -45,8 +45,8 @@ PY
 ## 2. 启动
 
 ```bash
-cd /home/h3c/md-agent/bioforge/v3.0.0
-PYTHON=/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python ./scripts/run_server.sh
+cd $HOME/md-agent/bioforge/v3.0.0
+PYTHON=$HOME/softwares/anaconda3/envs/molecule_tools/bin/python ./scripts/run_server.sh
 ```
 
 服务：<http://127.0.0.1:8010/>
@@ -123,7 +123,7 @@ Lab 是 v3 新功能，没有 v2 数据需要迁移。默认从空数据库开�
 ## 6. Android
 
 ```bash
-cd /home/h3c/md-agent/bioforge/v3.0.0
+cd $HOME/md-agent/bioforge/v3.0.0
 ANDROID_SDK_ROOT="$PWD/android/sdk" bash android/build_apk.sh
 adb install -r dist/BioForgeStudio-3.0.0.apk
 ```
@@ -139,8 +139,8 @@ adb install -r dist/BioForgeStudio-3.0.0.apk
 ## 7. 验证清单
 
 ```bash
-cd /home/h3c/md-agent/bioforge/v3.0.0
-/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python -m pytest tests -q
+cd $HOME/md-agent/bioforge/v3.0.0
+$HOME/softwares/anaconda3/envs/molecule_tools/bin/python -m pytest tests -q
 ```
 
 预期 `29 passed`。
@@ -159,8 +159,8 @@ cd /home/h3c/md-agent/bioforge/v3.0.0
 v2.1 目录 `../v2.1.0/` 未修改，8002 服务可继续使用。回滚时：
 
 ```bash
-cd /home/h3c/md-agent/bioforge/v2.1.0
-PYTHON=/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python ./scripts/run_server.sh
+cd $HOME/md-agent/bioforge/v2.1.0
+PYTHON=$HOME/softwares/anaconda3/envs/molecule_tools/bin/python ./scripts/run_server.sh
 ```
 
 APK 可安装 `../v2.1.0/dist/BioForgeStudio-2.1.0.apk`（versionCode 3）。Android 不允许直接降级安装，需先卸载 v3 或使用 `adb install -r -d`（仅调试）。

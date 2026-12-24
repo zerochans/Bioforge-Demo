@@ -647,16 +647,21 @@ extension BioForgeViewController: WKNavigationDelegate {
         (function () {
           var gate = document.getElementById('login-gate');
           var app = document.getElementById('app');
+          var welcome = document.getElementById('welcome-screen');
+          var auth = document.querySelector('.auth-screen:not(.hidden)');
           var text = (document.body && document.body.innerText || '').trim();
           return JSON.stringify({len: text.length,
             login: !!gate && !gate.classList.contains('hidden'),
-            app: !!app && !app.classList.contains('hidden')});
+            app: !!app && !app.classList.contains('hidden'),
+            welcome: !!welcome && !welcome.classList.contains('hidden'),
+            auth: !!auth});
         })();
         """
         webView.evaluateJavaScript(script) { [weak self] result, _ in
             guard let self else { return }
             let text = result as? String ?? ""
-            if text.contains("\"login\":true") || text.contains("\"app\":true") {
+            if text.contains("\"login\":true") || text.contains("\"app\":true")
+                || text.contains("\"welcome\":true") || text.contains("\"auth\":true") {
                 self.hideBoot()
             } else if self.bootPending {
                 self.showBoot("页面内容为空。请检查服务器状态，或重新加载。")

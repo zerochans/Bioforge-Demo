@@ -425,12 +425,14 @@ public class MainActivity extends Activity {
                 }
                 view.evaluateJavascript(
                         "(function(){var gate=document.getElementById('login-gate');var app=document.getElementById('app');" +
+                        "var welcome=document.getElementById('welcome-screen');var auth=document.querySelector('.auth-screen:not(.hidden)');" +
                         "var text=(document.body&&document.body.innerText||'').trim();" +
                         "return JSON.stringify({len:text.length,login:!!gate&&!gate.classList.contains('hidden')," +
-                        "app:!!app&&!app.classList.contains('hidden'),boot:!!document.getElementById('bioforge-boot-error')});})()",
+                        "app:!!app&&!app.classList.contains('hidden'),welcome:!!welcome&&!welcome.classList.contains('hidden'),auth:!!auth,boot:!!document.getElementById('bioforge-boot-error')});})()",
                         value -> {
                             String raw = value == null ? "" : value.replace("\\", "");
-                            boolean ready = raw.contains("\"login\":true") || raw.contains("\"app\":true");
+                            boolean ready = raw.contains("\"login\":true") || raw.contains("\"app\":true")
+                                    || raw.contains("\"welcome\":true") || raw.contains("\"auth\":true");
                             if (ready) {
                                 hideBoot();
                             } else if (bootPending) {

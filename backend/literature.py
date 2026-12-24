@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any
 
@@ -11,8 +12,47 @@ from . import query_text
 
 DB_PATH = Path(os.environ.get(
     "BIOFORGE_LITERATURE_DB",
-    "/media/h3c/Win11Pro X64/data/literature/bioforge_literature.db",
+    "/data/bioforge-literature/bioforge_literature.db",
 ))
+
+# stats() scans millions of graph edges; cache it so page loads stay instant.
+_STATS_CACHE: dict[str, Any] = {"at": 0.0, "data": None}
+_STATS_TTL = 300.0
+_STATS_FILE = Path(__file__).resolve().parents[1] / "runtime" / "literature_stats.json"
+_STATS_FILE_TTL = 7 * 24 * 3600.0
+
+
+def _db_mtime() -> float:
+    try:
+        return DB_PATH.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def _read_stats_file() -> dict[str, Any] | None:
+    try:
+        payload = json.loads(_STATS_FILE.read_text(encoding="utf-8"))
+        if time.time() - float(payload.get("at", 0)) > _STATS_FILE_TTL:
+            return None
+        if float(payload.get("db_mtime", -1)) != _db_mtime():
+            return None
+        data = payload.get("data")
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _write_stats_file(data: dict[str, Any]) -> None:
+    try:
+        _STATS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _STATS_FILE.with_suffix(".tmp")
+        tmp.write_text(
+            json.dumps({"at": time.time(), "db_mtime": _db_mtime(), "data": data}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        os.replace(tmp, _STATS_FILE)
+    except OSError:
+        pass
 
 
 def _connect() -> sqlite3.Connection | None:
@@ -26,10 +66,21 @@ def _connect() -> sqlite3.Connection | None:
         return None
 
 
-def stats() -> dict[str, Any]:
+def stats(force: bool = False) -> dict[str, Any]:
+    now = time.time()
+    cached = _STATS_CACHE.get("data")
+    if not force and cached is not None and now - _STATS_CACHE.get("at", 0.0) < _STATS_TTL:
+        return cached
+    if not force:
+        file_cached = _read_stats_file()
+        if file_cached is not None:
+            _STATS_CACHE.update(at=now, data=file_cached)
+            return file_cached
     conn = _connect()
     if conn is None:
-        return {"available": False, "papers": 0, "notice": "本地文献库尚未建立。"}
+        result = {"available": False, "papers": 0, "notice": "本地文献库尚未建立。"}
+        _STATS_CACHE.update(at=time.time(), data=result)
+        return result
     try:
         one = lambda sql: conn.execute(sql).fetchone()[0]
         concepts = conn.execute("""
@@ -38,7 +89,7 @@ def stats() -> dict[str, Any]:
             WHERE e.predicate = 'mentions'
             GROUP BY e.dst ORDER BY n DESC LIMIT 8
         """).fetchall()
-        return {
+        result = {
             "available": True,
             "papers": one("SELECT COUNT(*) FROM papers"),
             "open_access": one("SELECT COUNT(*) FROM papers WHERE is_oa = 1"),
@@ -49,8 +100,14 @@ def stats() -> dict[str, Any]:
             "top_concepts": [{"concept": row[0], "papers": row[1]} for row in concepts],
             "notice": "Europe PMC OA 元数据与本地 BM25 索引；不是系统综述。",
         }
+        _STATS_CACHE.update(at=time.time(), data=result)
+        _write_stats_file(result)
+        return result
     except sqlite3.Error as exc:
-        return {"available": False, "papers": 0, "notice": f"文献库读取失败：{exc}"}
+        result = {"available": False, "papers": 0, "notice": f"文献库读取失败：{exc}"}
+        _STATS_CACHE.update(at=time.time(), data=result)
+        _write_stats_file(result)
+        return result
     finally:
         conn.close()
 

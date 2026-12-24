@@ -132,7 +132,7 @@ cd /path/to/bioforge/v3.0.0
 
 - **免费路线**：在 Windows/macOS 用 Sideloadly 或 AltStore，登录自己的 Apple ID 自签安装。免费 Apple ID 的 provisioning 通常只有 7 天，到期需重签；设备数量和个人使用范围受 Apple 限制。
 - **正式路线**：加入 Apple Developer Program，使用 Development/Ad Hoc/App Store 证书和 provisioning profile；TestFlight 或 App Store 分发需要 Apple Developer 账号和审核。
-- 安装后在 App 首次启动界面填写服务器地址。手机必须能访问该地址；例如服务器在当前局域网时可填 `http://10.194.51.41:8010/`，网络变化后以实际 IP 为准。公网必须用 HTTPS，不要把 8010 明文端口直接暴露到公网。
+- 安装后在 App 首次启动界面填写服务器地址。手机必须能访问该地址；例如服务器在当前局域网时可填 `http://<server-lan-ip>:8010/`，网络变化后以实际 IP 为准。公网必须用 HTTPS，不要把 8010 明文端口直接暴露到公网。
 - iOS 16+ 可能需要在“设置 → 隐私与安全性 → 开发者模式”中开启开发者模式；首次打开自签 App 还需在“VPN 与设备管理”中信任开发者证书。
 
 仓库不包含 Apple 证书、私钥或 provisioning profile；这些必须由你在本机或 GitHub Actions Secrets 中配置。当前 workflow 只产出未签名 IPA，不冒充已签名安装包。

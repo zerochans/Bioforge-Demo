@@ -131,13 +131,14 @@
       box.innerHTML = `<div class="lab-empty"><b>还没有数据集</b><span>载入 180 行演示数据，或导入 CSV / JSON。</span></div>`;
       return;
     }
+    const canDelete = Boolean(window.bioforge?.isAdmin?.());
     box.innerHTML = state.datasets.map((dataset) => {
       const active = state.dataset?.id === dataset.id;
       const columns = columnsOf(dataset);
       return `<div class="lab-dataset-item ${active ? "active" : ""}" data-lab-dataset="${esc(dataset.id)}" role="button" tabindex="0">
         <div class="lab-dataset-top">
           <div class="lab-dataset-title"><b>${esc(dataset.name)}</b>${sourceBadge(dataset.source_type)}${dataset.is_demo ? '<span class="badge">内置</span>' : ""}</div>
-          <button class="lab-delete" type="button" data-lab-delete-dataset="${esc(dataset.id)}" title="删除数据集">×</button>
+          ${canDelete ? `<button class="lab-delete" type="button" data-lab-delete-dataset="${esc(dataset.id)}" title="删除数据集">×</button>` : ""}
         </div>
         <div class="lab-dataset-meta">
           <span>${int(dataset.row_count)} 行</span>
@@ -214,7 +215,7 @@
         <div class="lab-actions compact">
           <button class="btn primary" id="lab-detail-train" type="button">用于训练</button>
           <a class="btn ghost" id="lab-detail-export" href="/api/v3/lab/datasets/${encodeURIComponent(dataset.id)}/csv" data-lab-download data-filename="bioforge-${esc(dataset.id)}.csv">导出 CSV</a>
-          <button class="btn ghost danger" id="lab-detail-delete" type="button">删除</button>
+          ${window.bioforge?.isAdmin?.() ? '<button class="btn ghost danger" id="lab-detail-delete" type="button">删除</button>' : ""}
         </div>
       </div>
       <div class="lab-detail-stats">

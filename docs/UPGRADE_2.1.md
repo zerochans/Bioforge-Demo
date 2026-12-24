@@ -3,9 +3,9 @@
 ## 1. 目录、版本与端口
 
 ```text
-/home/h3c/md-agent/bioforge/                 # v1.0.0，端口 8000，保持原样
-/home/h3c/md-agent/bioforge/v2.0.0/          # v2.0.0，端口 8001，保持原样
-/home/h3c/md-agent/bioforge/v2.1.0/          # v2.1.0，端口 8002
+$HOME/md-agent/bioforge/                 # v1.0.0，端口 8000，保持原样
+$HOME/md-agent/bioforge/v2.0.0/          # v2.0.0，端口 8001，保持原样
+$HOME/md-agent/bioforge/v2.1.0/          # v2.1.0，端口 8002
 ```
 
 v2.1 不覆盖 v1/v2.0 的 `backend/`、`web/`、`data/`、`dist/` 或 `runtime/`。三个版本可以同时运行。
@@ -13,8 +13,8 @@ v2.1 不覆盖 v1/v2.0 的 `backend/`、`web/`、`data/`、`dist/` 或 `runtime/
 ## 2. 启动
 
 ```bash
-cd /home/h3c/md-agent/bioforge/v2.1.0
-PYTHON=/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python ./scripts/run_server.sh
+cd $HOME/md-agent/bioforge/v2.1.0
+PYTHON=$HOME/softwares/anaconda3/envs/molecule_tools/bin/python ./scripts/run_server.sh
 ```
 
 打开 <http://127.0.0.1:8002/>。
@@ -64,8 +64,8 @@ adb reverse tcp:8002 tcp:8002
 ## 6. 验证
 
 ```bash
-cd /home/h3c/md-agent/bioforge/v2.1.0
-/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python -m pytest tests -q
+cd $HOME/md-agent/bioforge/v2.1.0
+$HOME/softwares/anaconda3/envs/molecule_tools/bin/python -m pytest tests -q
 ```
 
 结果应为 `25 passed`。重点检查：

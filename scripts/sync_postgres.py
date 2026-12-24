@@ -17,7 +17,7 @@ try:
 except Exception:
     Jsonb = None
 
-LITERATURE_DB = Path(os.environ.get("BIOFORGE_LITERATURE_DB", "/media/h3c/Win11Pro X64/data/literature/bioforge_literature.db"))
+LITERATURE_DB = Path(os.environ.get("BIOFORGE_LITERATURE_DB", "/data/bioforge-literature/bioforge_literature.db"))
 
 
 def as_json(value):
@@ -66,62 +66,121 @@ def sync_catalogs(cur):
             )
 
 
-def _rows(conn, sql):
-    conn.row_factory = sqlite3.Row
-    return [dict(row) for row in conn.execute(sql)]
+def _batches(conn, sql, size):
+    """Yield sqlite3.Row batches so a 1M-row table never has to fit in RAM."""
+    cursor = conn.execute(sql)
+    while True:
+        rows = cursor.fetchmany(size)
+        if not rows:
+            break
+        yield rows
+
+
+def _count(conn, table):
+    return conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+
+
+PAPER_SQL = """
+    INSERT INTO literature_records (
+        id, source, source_id, doi, pmid, pmcid, title, abstract, authors, journal, year,
+        license, is_oa, pdf_url, landing_url, category, tags, mesh, keywords, chemicals,
+        retrieved_at, content_hash, fulltext_status, data
+    ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+    ON CONFLICT (id) DO UPDATE SET
+        source=excluded.source, source_id=excluded.source_id, doi=excluded.doi, pmid=excluded.pmid,
+        pmcid=excluded.pmcid, title=excluded.title, abstract=excluded.abstract, authors=excluded.authors,
+        journal=excluded.journal, year=excluded.year, license=excluded.license, is_oa=excluded.is_oa,
+        pdf_url=excluded.pdf_url, landing_url=excluded.landing_url, category=excluded.category,
+        tags=excluded.tags, mesh=excluded.mesh, keywords=excluded.keywords, chemicals=excluded.chemicals,
+        retrieved_at=excluded.retrieved_at, content_hash=excluded.content_hash,
+        fulltext_status=excluded.fulltext_status, data=excluded.data
+"""
+
+
+def _paper_params(row):
+    return (
+        row["id"], row.get("source"), row.get("source_id"), row.get("doi"), row.get("pmid"), row.get("pmcid"),
+        row["title"], row.get("abstract"), as_json(row.get("authors")), row.get("journal"), row.get("year"),
+        row.get("license"), bool(row.get("is_oa")), row.get("pdf_url"), row.get("landing_url"),
+        row.get("category"), as_json(row.get("tags")), as_json(row.get("mesh")), as_json(row.get("keywords")),
+        as_json(row.get("chemicals")), row.get("retrieved_at"), row.get("content_hash"),
+        row.get("fulltext_status"), Jsonb(row) if Jsonb else row,
+    )
 
 
 def sync_literature(cur):
     if not LITERATURE_DB.exists():
         return {"papers": 0, "chunks": 0, "entities": 0, "edges": 0}
     conn = sqlite3.connect(str(LITERATURE_DB))
-    papers = _rows(conn, "SELECT * FROM papers")
-    chunks = _rows(conn, "SELECT * FROM chunks")
-    entities = _rows(conn, "SELECT * FROM entities")
-    edges = _rows(conn, "SELECT * FROM edges")
-    for row in papers:
-        cur.execute(
+    conn.row_factory = sqlite3.Row
+    commit = cur.connection.commit
+    totals = {name: _count(conn, name) for name in ("papers", "chunks", "entities", "edges")}
+    print(f"[sync] source counts {totals}", flush=True)
+
+    skip_papers = os.environ.get("BIOFORGE_SYNC_SKIP_PAPERS") == "1"
+    if skip_papers:
+        print("[sync] papers skipped (BIOFORGE_SYNC_SKIP_PAPERS=1)", flush=True)
+    else:
+        done = 0
+        for batch in _batches(conn, "SELECT * FROM papers", 2000):
+            cur.executemany(PAPER_SQL, [_paper_params(dict(row)) for row in batch])
+            commit()
+            done += len(batch)
+            print(f"[sync] papers {done}/{totals['papers']}", flush=True)
+
+    # Rebuild chunks from scratch: old rows may use different ids for the same
+    # (paper_id, ordinal), which made a plain ON CONFLICT (id) insert fail.
+    cur.execute("SET lock_timeout = '30s'")
+    cur.execute("TRUNCATE literature_chunks")
+    commit()
+
+    done = 0
+    for batch in _batches(conn, "SELECT * FROM chunks", 5000):
+        by_key = {}
+        for row in batch:
+            by_key[(row["paper_id"], row["ordinal"])] = row
+        rows = [
+            (row["id"], row["paper_id"], row["ordinal"], row["text"])
+            for row in by_key.values()
+        ]
+        cur.executemany(
             """
-            INSERT INTO literature_records (
-                id, source, source_id, doi, pmid, pmcid, title, abstract, authors, journal, year,
-                license, is_oa, pdf_url, landing_url, category, tags, mesh, keywords, chemicals,
-                retrieved_at, content_hash, fulltext_status, data
-            ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-            ON CONFLICT (id) DO UPDATE SET
-                source=excluded.source, source_id=excluded.source_id, doi=excluded.doi, pmid=excluded.pmid,
-                pmcid=excluded.pmcid, title=excluded.title, abstract=excluded.abstract, authors=excluded.authors,
-                journal=excluded.journal, year=excluded.year, license=excluded.license, is_oa=excluded.is_oa,
-                pdf_url=excluded.pdf_url, landing_url=excluded.landing_url, category=excluded.category,
-                tags=excluded.tags, mesh=excluded.mesh, keywords=excluded.keywords, chemicals=excluded.chemicals,
-                retrieved_at=excluded.retrieved_at, content_hash=excluded.content_hash,
-                fulltext_status=excluded.fulltext_status, data=excluded.data
+            INSERT INTO literature_chunks (id, paper_id, ordinal, text)
+            VALUES (%s,%s,%s,%s)
+            ON CONFLICT (paper_id, ordinal) DO UPDATE SET text=excluded.text
             """,
-            (
-                row["id"], row.get("source"), row.get("source_id"), row.get("doi"), row.get("pmid"), row.get("pmcid"),
-                row["title"], row.get("abstract"), as_json(row.get("authors")), row.get("journal"), row.get("year"),
-                row.get("license"), bool(row.get("is_oa")), row.get("pdf_url"), row.get("landing_url"),
-                row.get("category"), as_json(row.get("tags")), as_json(row.get("mesh")), as_json(row.get("keywords")),
-                as_json(row.get("chemicals")), row.get("retrieved_at"), row.get("content_hash"),
-                row.get("fulltext_status"), Jsonb(row) if Jsonb else row,
-            ),
+            rows,
         )
-    cur.executemany(
-        """
-        INSERT INTO literature_chunks (id, paper_id, ordinal, text)
-        VALUES (%s,%s,%s,%s)
-        ON CONFLICT (id) DO UPDATE SET paper_id=excluded.paper_id, ordinal=excluded.ordinal, text=excluded.text
-        """,
-        [(row["id"], row["paper_id"], row["ordinal"], row["text"]) for row in chunks],
-    )
+        commit()
+        done += len(batch)
+        print(f"[sync] chunks {done}/{totals['chunks']}", flush=True)
+
+    cur.execute("SET lock_timeout = '30s'")
     cur.execute("TRUNCATE graph_entities, graph_edges")
-    cur.executemany("INSERT INTO graph_entities (id, kind, label) VALUES (%s,%s,%s) ON CONFLICT (id) DO NOTHING",
-                    [(row["id"], row["kind"], row["label"]) for row in entities])
-    cur.executemany(
-        "INSERT INTO graph_edges (src, predicate, dst, weight, evidence) VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
-        [(row["src"], row["predicate"], row["dst"], row.get("weight", 1), row.get("evidence")) for row in edges],
-    )
+    commit()
+
+    done = 0
+    for batch in _batches(conn, "SELECT * FROM entities", 10000):
+        cur.executemany(
+            "INSERT INTO graph_entities (id, kind, label) VALUES (%s,%s,%s) ON CONFLICT (id) DO NOTHING",
+            [(row["id"], row["kind"], row["label"]) for row in batch],
+        )
+        commit()
+        done += len(batch)
+        print(f"[sync] entities {done}/{totals['entities']}", flush=True)
+
+    done = 0
+    for batch in _batches(conn, "SELECT * FROM edges", 20000):
+        cur.executemany(
+            "INSERT INTO graph_edges (src, predicate, dst, weight, evidence) VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
+            [(row["src"], row["predicate"], row["dst"], row["weight"] if row["weight"] is not None else 1, row["evidence"]) for row in batch],
+        )
+        commit()
+        done += len(batch)
+        print(f"[sync] edges {done}/{totals['edges']}", flush=True)
+
     conn.close()
-    return {"papers": len(papers), "chunks": len(chunks), "entities": len(entities), "edges": len(edges)}
+    return totals
 
 
 def sync_user(cur):

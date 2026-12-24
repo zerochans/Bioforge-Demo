@@ -14,16 +14,17 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import unquote, urlsplit
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import __version__, assistant, auth, compute, data, datasources, db, engine, food, graph, knowledge_agent, knowledge_candidates, lab, literature, notes, oa, query_text, rag_store, resources, simulations, training, userdata, validation
+from . import __version__, assistant, auth, compute, data, datasources, db, design_gate, engine, food, graph, knowledge_agent, knowledge_candidates, lab, literature, notes, oa, query_text, rag_store, resources, simulations, training, training_data, userdata, validation
 
 LOG_PATH = data.LOGS_DIR / "bioforge.log"
 TOKEN_PATH = data.RUNTIME_DIR / ".token"
@@ -40,6 +41,24 @@ OUTBOUND_ALLOWLIST = {
     "pubchem.ncbi.nlm.nih.gov": "https://pubchem.ncbi.nlm.nih.gov",
     "www.ebi.ac.uk": "https://www.ebi.ac.uk",
 }
+
+
+DOWNLOAD_PATH_PREFIXES = (
+    "/api/v2/compute/jobs/",
+    "/api/jobs/",
+    "/api/v3/lab/",
+    "/api/v3/openwiki/",
+    "/api/v3/structure/",
+    "/api/v3/resources/",
+)
+
+
+def _canonical_download_path(path: str) -> str:
+    return unquote(urlsplit(str(path or "")).path)
+
+
+def _download_path_allowed(path: str) -> bool:
+    return bool(path) and path.startswith(DOWNLOAD_PATH_PREFIXES) and "\x00" not in path and ".." not in path
 
 
 def _now() -> str:
@@ -82,6 +101,108 @@ def _auth_required() -> bool:
     return os.environ.get("BIOFORGE_REQUIRE_AUTH", "1").strip() not in {"0", "false", "no"}
 
 
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "local"
+
+
+def _request_is_https(request: Request) -> bool:
+    if request.url.scheme == "https":
+        return True
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return proto == "https"
+
+
+def _cookie_secure(request: Request) -> bool:
+    if os.environ.get("BIOFORGE_COOKIE_SECURE", "0").strip().lower() in {"1", "true", "yes"}:
+        return True
+    return _request_is_https(request)
+
+
+_LOCAL_PATH_RE = re.compile(
+    r"^(?:/home/|/data/|/media/|/mnt/|/opt/|/srv/|/var/|/tmp/|/etc/|/usr/|/run/|/root/|/proc/|[A-Za-z]:\\)"
+)
+_INTERNAL_PATH_KEYS = {
+    "history_path",
+    "backup_dir",
+    "training_root",
+    "source_dir",
+    "archive_dir",
+    "training_log",
+    "simulation_dir",
+    "literature_db",
+    "password_file",
+    "artifact_path",
+    "fulltext_path",
+    "db_path",
+    "dataset_path",
+    "model_path",
+    "file_path",
+    "storage_path",
+}
+
+_LOCAL_PATH_IN_TEXT_RE = re.compile(
+    r"(?<![\w.-])/(?:home|data|media|mnt|opt|srv|var|tmp|etc|usr|root|run|proc)/[^\s\"'`<>|]*"
+)
+_WINDOWS_PATH_IN_TEXT_RE = re.compile(r"(?<![\w.-])[A-Za-z]:\\[^\s\"'`<>|]*")
+_DSN_RE = re.compile(r"(?:postgres(?:ql)?|mysql|mongodb|redis|sqlite)(?:\+\w+)?://[^\s\"'`<>|]+")
+
+
+def _is_local_path(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    text = value.strip()
+    if not text:
+        return False
+    if "postgresql://" in text or "sqlite:///" in text or "file:///" in text:
+        return True
+    return bool(_LOCAL_PATH_RE.match(text))
+
+
+def _redact_text(value: str) -> str:
+    text = _DSN_RE.sub("[redacted-connection]", value)
+    text = _LOCAL_PATH_IN_TEXT_RE.sub("[server-local]", text)
+    text = _WINDOWS_PATH_IN_TEXT_RE.sub("[server-local]", text)
+    return text
+
+
+def _sanitize_local_paths(value: Any, *, admin: bool) -> Any:
+    """Hide server-local absolute paths from non-admin API responses."""
+    if admin:
+        return value
+    if isinstance(value, dict):
+        result: dict[str, Any] = {}
+        for key, item in value.items():
+            if key in _INTERNAL_PATH_KEYS:
+                continue
+            if key == "saved_to":
+                result[key] = "server-local (private)"
+                continue
+            if key == "storage" and isinstance(item, str):
+                result[key] = "server-local"
+                continue
+            if key == "root" and _is_local_path(item):
+                continue
+            if key == "root" and isinstance(item, str) and _LOCAL_PATH_IN_TEXT_RE.search(item):
+                continue
+            if key == "database" and _is_local_path(item):
+                result[key] = "server-local"
+                continue
+            if key == "paths" and isinstance(item, dict):
+                result[key] = {}
+                continue
+            result[key] = _sanitize_local_paths(item, admin=admin)
+        return result
+    if isinstance(value, list):
+        return [_sanitize_local_paths(item, admin=admin) for item in value]
+    if isinstance(value, tuple):
+        return [_sanitize_local_paths(item, admin=admin) for item in value]
+    if isinstance(value, str):
+        if _is_local_path(value):
+            return "server-local"
+        return _redact_text(value)
+    return value
+
+
 class JsonLogger:
     def __init__(self, path: Path):
         data.ensure_dirs()
@@ -106,9 +227,18 @@ class RateLimiter:
         self.limit = limit
         self.window = window_seconds
         self.hits: dict[str, deque[float]] = defaultdict(deque)
+        self.last_cleanup = 0.0
 
     def allow(self, key: str) -> bool:
         now = time.monotonic()
+        if len(self.hits) > 5000 and now - self.last_cleanup > 30.0:
+            self.last_cleanup = now
+            for stale_key in list(self.hits):
+                stale = self.hits[stale_key]
+                while stale and now - stale[0] > self.window:
+                    stale.popleft()
+                if not stale:
+                    del self.hits[stale_key]
         bucket = self.hits[key]
         while bucket and now - bucket[0] > self.window:
             bucket.popleft()
@@ -132,20 +262,66 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         request_id = secrets.token_hex(8)
         request.state.request_id = request_id
         content_length = request.headers.get("content-length")
-        if content_length and int(content_length) > 16 * 1024 * 1024:
-            return JSONResponse({"detail": "payload too large"}, status_code=413)
+        if content_length:
+            try:
+                too_large = int(content_length) > 16 * 1024 * 1024
+            except ValueError:
+                too_large = False
+            if too_large:
+                return JSONResponse({"detail": "payload too large"}, status_code=413)
         started = time.monotonic()
         response = await call_next(request)
-        duration_ms = round((time.monotonic() - started) * 1000.0, 1)
+        path = request.url.path
+        content_type = response.headers.get("content-type", "")
+        if path.startswith("/api/") and content_type.startswith("application/json"):
+            subject = None
+            cookie = request.cookies.get(auth.COOKIE_NAME)
+            if cookie:
+                session_payload = auth.verify_session(cookie)
+                if session_payload:
+                    subject = session_payload.get("u")
+            if subject:
+                try:
+                    is_admin = auth.public_account(subject).get("role") == "admin"
+                except Exception:
+                    is_admin = False
+                if not is_admin and hasattr(response, "body_iterator"):
+                    body = b""
+                    async for chunk in response.body_iterator:
+                        body += chunk
+                    if body:
+                        try:
+                            parsed = json.loads(body.decode("utf-8"))
+                            cleaned = _sanitize_local_paths(parsed, admin=False)
+                            body = json.dumps(cleaned, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+                        except Exception:
+                            pass
+                    headers = {key: value for key, value in response.headers.items() if key.lower() not in {"content-length", "content-encoding"}}
+                    response = Response(content=body, status_code=response.status_code, headers=headers, background=response.background)
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' blob:; "
+            "worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
+        )
+        if _request_is_https(request):
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+        # The WebView shells and PWA must pick up new frontend builds without a manual cache purge.
+        if path in ("/", "/index.html") or path.endswith(".html"):
+            response.headers.setdefault("Cache-Control", "no-cache, no-store, must-revalidate")
+        elif path in ("/app.js", "/styles.css", "/lab.js", "/i18n-data.js", "/sw.js", "/manifest.webmanifest"):
+            response.headers.setdefault("Cache-Control", "no-cache, must-revalidate")
+        duration_ms = round((time.monotonic() - started) * 1000.0, 1)
         json_log.write({
             "ts": _now(), "request_id": request_id, "method": request.method,
             "path": request.url.path, "status": response.status_code, "duration_ms": duration_ms,
-            "client": request.client.host if request.client else None,
+            "client": _client_ip(request),
         })
         return response
 
@@ -162,7 +338,7 @@ app.add_middleware(
 
 
 async def require_auth(request: Request, authorization: str | None = Header(default=None), x_api_key: str | None = Header(default=None)) -> None:
-    client = request.client.host if request.client else "local"
+    client = _client_ip(request)
     if not general_limiter.allow(f"ip:{client}"):
         raise HTTPException(status_code=429, detail="rate limit exceeded")
     session = request.cookies.get(auth.COOKIE_NAME)
@@ -306,6 +482,28 @@ class DesignRequest(BaseModel):
         return value
 
 
+class DesignPreflightRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=6000)
+    mode: Literal["auto", "food", "biologic"] = "auto"
+    system_id: str | None = Field(default=None, max_length=80)
+
+
+class DesignGatedRequest(BaseModel):
+    gate_id: str = Field(min_length=1, max_length=120)
+    options: dict[str, Any] | None = None
+
+
+class DesignGateFeedbackRequest(BaseModel):
+    gate_id: str = Field(min_length=1, max_length=120)
+    verdict: str = Field(min_length=1, max_length=30)
+    note: str = Field(default="", max_length=2000)
+
+
+class TrainingExportRequest(BaseModel):
+    kind: Literal["gates", "designs", "qa", "feedback"] = "gates"
+    limit: int = Field(default=500, ge=1, le=5000)
+
+
 class SpectraMatchRequest(BaseModel):
     peaks: list[Any] = Field(min_length=1, max_length=500)
     type: str = Field(default="UV-Vis", max_length=20)
@@ -395,7 +593,7 @@ async def lab_error_handler(request: Request, exc: lab.LabError) -> JSONResponse
 
 @app.post("/api/auth/login")
 async def auth_login(payload: LoginRequest, response: Response, request: Request) -> dict[str, Any]:
-    client = request.client.host if request.client else "local"
+    client = _client_ip(request)
     if not db_limiter.allow(f"login:{client}"):
         raise HTTPException(status_code=429, detail="login rate limit exceeded")
     if not auth.verify(payload.username, payload.password):
@@ -404,7 +602,7 @@ async def auth_login(payload: LoginRequest, response: Response, request: Request
     token, expires = auth.issue_session(payload.username)
     response.set_cookie(
         auth.COOKIE_NAME, token, max_age=auth.SESSION_TTL, httponly=True, samesite="lax",
-        secure=os.environ.get("BIOFORGE_COOKIE_SECURE", "0").strip().lower() in {"1", "true", "yes"}, path="/",
+        secure=_cookie_secure(request), path="/",
     )
     json_log.write({"ts": _now(), "event": "login_ok", "client": client})
     return {"user": auth.public_account(payload.username), "expires": expires}
@@ -412,7 +610,7 @@ async def auth_login(payload: LoginRequest, response: Response, request: Request
 
 @app.post("/api/auth/sms-code")
 async def auth_sms_code(payload: SmsCodeRequest, request: Request) -> dict[str, Any]:
-    client = request.client.host if request.client else "local"
+    client = _client_ip(request)
     if not db_limiter.allow(f"sms:{client}"):
         raise HTTPException(status_code=429, detail="sms rate limit exceeded")
     try:
@@ -425,7 +623,7 @@ async def auth_sms_code(payload: SmsCodeRequest, request: Request) -> dict[str, 
 
 @app.post("/api/auth/register")
 async def auth_register(payload: RegisterRequest, response: Response, request: Request) -> dict[str, Any]:
-    client = request.client.host if request.client else "local"
+    client = _client_ip(request)
     if not db_limiter.allow(f"register:{client}"):
         raise HTTPException(status_code=429, detail="register rate limit exceeded")
     try:
@@ -437,7 +635,7 @@ async def auth_register(payload: RegisterRequest, response: Response, request: R
     token, expires = auth.issue_session(user["username"])
     response.set_cookie(
         auth.COOKIE_NAME, token, max_age=auth.SESSION_TTL, httponly=True, samesite="lax",
-        secure=os.environ.get("BIOFORGE_COOKIE_SECURE", "0").strip().lower() in {"1", "true", "yes"}, path="/",
+        secure=_cookie_secure(request), path="/",
     )
     json_log.write({"ts": _now(), "event": "register_ok", "client": client, "user": user["username"]})
     return {"user": user, "expires": expires}
@@ -481,6 +679,161 @@ async def auth_password(payload: PasswordRequest, request: Request) -> dict[str,
         raise HTTPException(status_code=422, detail=str(exc))
 
 
+# ========== v3.8 新增：忘记密码、密保、头像、下载授权 ==========
+
+class ForgotStartRequest(BaseModel):
+    username: str = Field(min_length=2, max_length=32)
+    phone: str | None = Field(default=None, max_length=40)
+
+
+class ForgotVerifyRequest(BaseModel):
+    username: str = Field(min_length=2, max_length=32)
+    code: str = Field(min_length=6, max_length=6)
+    new_password: str = Field(min_length=8, max_length=200)
+    security_answer: str | None = Field(default=None, max_length=200)
+
+
+class SecuritySetupRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=200)
+    question: str = Field(min_length=1, max_length=160)
+    answer: str = Field(min_length=1, max_length=200)
+
+
+class DownloadGrantRequest(BaseModel):
+    path: str = Field(min_length=8, max_length=4096)
+
+
+@app.post("/api/auth/forgot-password")
+async def auth_forgot_start(payload: ForgotStartRequest, request: Request) -> dict[str, Any]:
+    client = _client_ip(request)
+    if not db_limiter.allow(f"forgot:{client}"):
+        raise HTTPException(status_code=429, detail="rate limit exceeded")
+    return await asyncio.to_thread(auth.send_forgot_code, payload.username, payload.phone)
+
+
+@app.post("/api/auth/forgot-password/verify")
+async def auth_forgot_verify(payload: ForgotVerifyRequest, request: Request) -> dict[str, Any]:
+    if not db_limiter.allow(f"forgot-verify:{_client_ip(request)}"):
+        raise HTTPException(status_code=429, detail="rate limit exceeded")
+    return await asyncio.to_thread(
+        auth.verify_forgot_code, payload.username, payload.code, payload.new_password, payload.security_answer
+    )
+
+
+@app.post("/api/auth/security", dependencies=[Depends(require_auth)])
+async def auth_security_setup(payload: SecuritySetupRequest, request: Request) -> dict[str, Any]:
+    user = getattr(request.state, "username", None)
+    if not user:
+        raise HTTPException(status_code=401, detail="not authenticated")
+    return await asyncio.to_thread(auth.set_security, user, payload.current_password, payload.question, payload.answer)
+
+
+@app.post("/api/auth/avatar", dependencies=[Depends(require_auth)])
+async def auth_avatar_upload(file: UploadFile = File(...), request: Request = None) -> dict[str, Any]:
+    user = getattr(request.state, "username", None)
+    if not user:
+        raise HTTPException(status_code=401, detail="not authenticated")
+    if not db_limiter.allow(f"avatar:{_client_ip(request)}"):
+        raise HTTPException(status_code=429, detail="avatar rate limit exceeded")
+    content = await file.read()
+    if len(content) > auth.AVATAR_MAX_BYTES:
+        raise HTTPException(status_code=413, detail=f"文件过大，最大 {auth.AVATAR_MAX_BYTES // (1024*1024)}MB")
+    return await asyncio.to_thread(auth.upload_avatar, user, content)
+
+
+@app.get("/api/auth/avatar", dependencies=[Depends(require_auth)])
+async def auth_avatar_get(username: str = "") -> Response:
+    if not username:
+        raise HTTPException(status_code=400, detail="username required")
+    data_bytes = auth.get_avatar(username)
+    if not data_bytes:
+        raise HTTPException(status_code=404, detail="avatar not found")
+    return Response(content=data_bytes, media_type="image/png")
+
+
+@app.post("/api/v3/download-grant", dependencies=[Depends(require_auth)])
+async def download_grant(payload: DownloadGrantRequest, request: Request) -> dict[str, Any]:
+    path = _canonical_download_path(payload.path)
+    if not _download_path_allowed(path):
+        raise HTTPException(status_code=422, detail="unsupported download path")
+    username = getattr(request.state, "username", None) or auth.ensure_account()["username"]
+    token, expires = auth.issue_download_token(username, path, ttl=900)
+    separator = "&" if "?" in path else "?"
+    return {"download_url": f"{path}{separator}download_token={token}", "expires": expires, "token": token}
+
+
+@app.post("/api/v3/design/preflight", dependencies=[Depends(require_auth)])
+async def design_preflight(payload: DesignPreflightRequest, request: Request) -> dict[str, Any]:
+    if not design_limiter.allow(f"design-preflight:{_client_ip(request)}"):
+        raise HTTPException(status_code=429, detail="design rate limit exceeded")
+    report = await asyncio.to_thread(design_gate.analyze, payload.query, payload.mode, payload.system_id, getattr(request.state, "username", ""))
+    training_data.record_gate(report, getattr(request.state, "username", ""))
+    return report
+
+
+@app.post("/api/v3/design/gated", dependencies=[Depends(require_auth)])
+async def design_gated(payload: DesignGatedRequest, request: Request) -> dict[str, Any]:
+    if not design_limiter.allow(f"design-gated:{_client_ip(request)}"):
+        raise HTTPException(status_code=429, detail="design rate limit exceeded")
+    gate = design_gate.load(payload.gate_id)
+    if not gate:
+        raise HTTPException(status_code=404, detail="preflight gate not found; run /api/v3/design/preflight first")
+    if not (gate.get("next_action") or {}).get("allowed"):
+        raise HTTPException(status_code=409, detail={"message": "preflight did not allow design", "gate": gate})
+    options = dict(payload.options or {})
+    action = gate.get("next_action") or {}
+    options["mode"] = action.get("mode") or "auto"
+    if action.get("system_id"):
+        options["system_id"] = action["system_id"]
+    query = gate.get("query", "")
+    mode = options.get("mode", "auto")
+    forced_system = str(options.get("system_id") or "").strip()
+    try:
+        if forced_system or _is_food_query(query, mode):
+            result = await asyncio.to_thread(food.design_food, query, options)
+        else:
+            result = await asyncio.to_thread(engine.design, query, options, False)
+            result["mode"] = "biologic"
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    result["gate_id"] = gate.get("gate_id")
+    result["gate"] = {
+        "gate_id": gate.get("gate_id"),
+        "decision": gate.get("decision"),
+        "domain": gate.get("domain"),
+        "answer": gate.get("answer"),
+        "support_score": gate.get("data_match", {}).get("support_score"),
+    }
+    training_data.record_design(gate, result, getattr(request.state, "username", ""))
+    return result
+
+
+@app.post("/api/v3/design/feedback", dependencies=[Depends(require_auth)])
+async def design_gate_feedback(payload: DesignGateFeedbackRequest, request: Request) -> dict[str, Any]:
+    verdict = payload.verdict.strip().lower()
+    if verdict not in {"accurate", "inaccurate", "needs_clarification", "bad_design", "good_design"}:
+        raise HTTPException(status_code=422, detail="verdict must be accurate, inaccurate, needs_clarification, bad_design or good_design")
+    return design_gate.record_feedback(payload.gate_id, verdict, payload.note, getattr(request.state, "username", ""))
+
+
+@app.get("/api/v3/training/summary", dependencies=[Depends(require_auth)])
+async def training_summary(request: Request, days: int = 30) -> dict[str, Any]:
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="administrator access required")
+    return training_data.summary(days)
+
+
+@app.post("/api/v3/training/export", dependencies=[Depends(require_auth)])
+async def training_export(payload: TrainingExportRequest, request: Request) -> dict[str, Any]:
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="administrator access required")
+    try:
+        rows = training_data.export_rows(payload.kind, payload.limit)
+    except KeyError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return {"kind": payload.kind, "count": len(rows), "rows": rows}
+
+
 @app.get("/api/v2/food/systems", dependencies=[Depends(require_auth)])
 async def food_systems() -> dict[str, Any]:
     return {"items": data.food_systems()}
@@ -498,55 +851,75 @@ async def cases() -> dict[str, Any]:
 
 
 @app.get("/api/v2/db/status", dependencies=[Depends(require_auth)])
-async def db_status() -> dict[str, Any]:
-    return datasources.status()
+async def db_status(request: Request) -> dict[str, Any]:
+    return _sanitize_local_paths(datasources.status(), admin=_is_admin(request))
 
 
 @app.get("/api/v3/knowledge/status", dependencies=[Depends(require_auth)])
-def knowledge_status() -> dict[str, Any]:
-    return {"postgres": db.status(), "resources": resources.catalog()["counts"]}
+def knowledge_status(request: Request) -> dict[str, Any]:
+    payload = {"postgres": db.status(), "resources": resources.catalog()["counts"]}
+    return _sanitize_local_paths(payload, admin=_is_admin(request))
 
 
 @app.get("/api/v3/knowledge/search", dependencies=[Depends(require_auth)])
-def knowledge_search(q: str, limit: int = 8) -> dict[str, Any]:
+def knowledge_search(q: str, request: Request, limit: int = 8) -> dict[str, Any]:
     if not q.strip():
         raise HTTPException(status_code=422, detail="q is required")
+    expansion = query_text.expand_query(q)
+    ascii_terms = [term for term in query_text.terms(q) if term.isascii()]
+    search_q = " ".join(ascii_terms[:8]) if ascii_terms else expansion["expanded"]
+    admin = _is_admin(request)
     try:
-        items = db.search_literature(q, limit)
-        return {"backend": "postgres", "query": q, "items": items, "count": len(items)}
+        items = db.search_literature(search_q, limit)
+        return _sanitize_local_paths({
+            "backend": "postgres",
+            "query": q,
+            "search_query": search_q,
+            "query_expansion": expansion,
+            "items": items,
+            "count": len(items),
+        }, admin=admin)
     except Exception as exc:
         items = literature.search(q, max(1, min(50, limit)))
-        return {"backend": "sqlite-fallback", "query": q, "items": items, "count": len(items), "warning": str(exc)[:200]}
+        return _sanitize_local_paths(
+            {"backend": "sqlite-fallback", "query": q, "items": items, "count": len(items), "warning": str(exc)[:200]},
+            admin=admin,
+        )
 
 
 @app.get("/api/v3/knowledge/candidates", dependencies=[Depends(require_auth)])
-def knowledge_candidates_list(limit: int = 100) -> dict[str, Any]:
+def knowledge_candidates_list(request: Request, limit: int = 100) -> dict[str, Any]:
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="administrator access required")
     items = knowledge_candidates.list_candidates(limit)
-    return {
+    payload = {
         "items": items,
         "count": len(items),
         "status": "approved_for_retrieval_review",
         "note": "人工审核候选只用于检索复核；不是同行评审、监管批准或监督学习标签。",
     }
+    return _sanitize_local_paths(payload, admin=_is_admin(request))
 
 
 @app.get("/api/v3/resources", dependencies=[Depends(require_auth)])
-def resource_catalog() -> dict[str, Any]:
-    return resources.catalog()
+def resource_catalog(request: Request) -> dict[str, Any]:
+    return _sanitize_local_paths(resources.catalog(), admin=_is_admin(request))
 
 
 @app.get("/api/v3/assistant/status", dependencies=[Depends(require_auth)])
 def assistant_status(request: Request) -> dict[str, Any]:
-    return assistant.status(getattr(request.state, "username", None))
+    result = assistant.status(getattr(request.state, "username", None))
+    return _sanitize_local_paths(result, admin=_is_admin(request))
 
 
 @app.post("/api/v3/assistant/ask", dependencies=[Depends(require_auth)])
 async def assistant_ask(payload: AssistantRequest, request: Request) -> dict[str, Any]:
-    client = request.client.host if request.client else "local"
+    client = _client_ip(request)
     if not assistant_limiter.allow(f"ip:{client}"):
         raise HTTPException(status_code=429, detail="assistant rate limit exceeded; try again in a minute")
     try:
-        return await asyncio.to_thread(assistant.ask, payload.question, getattr(request.state, "username", None))
+        result = await asyncio.to_thread(assistant.ask, payload.question, getattr(request.state, "username", None))
+        return _sanitize_local_paths(result, admin=_is_admin(request))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     except RuntimeError as exc:
@@ -557,34 +930,45 @@ async def assistant_ask(payload: AssistantRequest, request: Request) -> dict[str
 def assistant_history(request: Request, limit: int = 200, q: str = "") -> dict[str, Any]:
     user = getattr(request.state, "username", None)
     _, _, path = assistant._paths(user)
-    return {
-        "items": assistant.recent(limit=max(1, min(500, limit)), query=q[:200], user=user),
-        "history_path": str(path),
-        "count": assistant._count_history(user),
-    }
+    if _is_shared_user(user):
+        items: list[dict[str, Any]] = []
+        count = 0
+    else:
+        items = assistant.recent(limit=max(1, min(500, limit)), query=q[:200], user=user)
+        count = assistant._count_history(user)
+    result = {"items": items, "history_path": str(path), "count": count}
+    return _sanitize_local_paths(result, admin=_is_admin(request))
 
 
 @app.post("/api/v3/feedback", dependencies=[Depends(require_auth)])
 async def user_feedback(payload: UserFeedbackRequest, request: Request) -> dict[str, Any]:
     try:
-        return await asyncio.to_thread(userdata.append_feedback, getattr(request.state, "username", None), payload.model_dump())
+        result = await asyncio.to_thread(userdata.append_feedback, getattr(request.state, "username", None), payload.model_dump())
+        return _sanitize_local_paths(result, admin=_is_admin(request))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
 
 @app.get("/api/v3/feedback", dependencies=[Depends(require_auth)])
 def user_feedback_list(request: Request, limit: int = 50) -> dict[str, Any]:
-    return {"items": userdata.list_feedback(getattr(request.state, "username", None), limit)}
+    user = getattr(request.state, "username", None)
+    if _is_shared_user(user):
+        return {"items": []}
+    return {"items": userdata.list_feedback(user, limit)}
 
 
 @app.post("/api/v3/input-log", dependencies=[Depends(require_auth)])
 async def input_log(payload: InputLogRequest, request: Request) -> dict[str, Any]:
-    return await asyncio.to_thread(userdata.log_input, getattr(request.state, "username", None), payload.model_dump())
+    result = await asyncio.to_thread(userdata.log_input, getattr(request.state, "username", None), payload.model_dump())
+    return _sanitize_local_paths(result, admin=_is_admin(request))
 
 
 @app.get("/api/v3/input-log", dependencies=[Depends(require_auth)])
 def input_log_list(request: Request, limit: int = 100) -> dict[str, Any]:
-    return {"items": userdata.recent_inputs(getattr(request.state, "username", None), limit)}
+    user = getattr(request.state, "username", None)
+    if _is_shared_user(user):
+        return {"items": []}
+    return {"items": userdata.recent_inputs(user, limit)}
 
 
 def _rag_record_or_404(run_id: str) -> dict[str, Any]:
@@ -597,22 +981,24 @@ def _rag_record_or_404(run_id: str) -> dict[str, Any]:
 
 
 @app.get("/api/v3/rag/status", dependencies=[Depends(require_auth)])
-async def rag_status() -> dict[str, Any]:
-    return await asyncio.to_thread(knowledge_agent.health)
+async def rag_status(request: Request) -> dict[str, Any]:
+    result = await asyncio.to_thread(knowledge_agent.health)
+    return _sanitize_local_paths(result, admin=_is_admin(request))
 
 
 @app.post("/api/v3/rag/ask", dependencies=[Depends(require_auth)])
 async def rag_ask(payload: RAGRequest, request: Request) -> dict[str, Any]:
-    client = request.client.host if request.client else "local"
+    client = _client_ip(request)
     if not rag_limiter.allow(f"rag:{client}"):
         raise HTTPException(status_code=429, detail="RAG rate limit exceeded; try again in a minute")
     try:
-        return await knowledge_agent.ask(
+        result = await knowledge_agent.ask(
             payload.question,
             max_iterations=payload.max_iterations,
             prior_run_id=payload.prior_run_id or "",
             force_external=payload.external,
         )
+        return _sanitize_local_paths(result, admin=_is_admin(request))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
@@ -621,12 +1007,15 @@ async def rag_ask(payload: RAGRequest, request: Request) -> dict[str, Any]:
 
 
 @app.get("/api/v3/rag/runs/{run_id}", dependencies=[Depends(require_auth)])
-async def rag_run(run_id: str) -> dict[str, Any]:
-    return await asyncio.to_thread(_rag_record_or_404, run_id)
+async def rag_run(run_id: str, request: Request) -> dict[str, Any]:
+    record = await asyncio.to_thread(_rag_record_or_404, run_id)
+    return _sanitize_local_paths(record, admin=_is_admin(request))
 
 
 @app.get("/api/v3/rag/reviews", dependencies=[Depends(require_auth)])
-async def rag_reviews(status: str = "pending_review", limit: int = 25) -> dict[str, Any]:
+async def rag_reviews(request: Request, status: str = "pending_review", limit: int = 25) -> dict[str, Any]:
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="administrator access required")
     allowed = {"pending_review", "approved", "rejected", "rolled_back", ""}
     if status not in allowed:
         raise HTTPException(status_code=422, detail="invalid review status")
@@ -639,7 +1028,9 @@ async def rag_reviews(status: str = "pending_review", limit: int = 25) -> dict[s
 
 
 @app.post("/api/v3/rag/runs/{run_id}/review", dependencies=[Depends(require_auth)])
-async def rag_review(run_id: str, payload: RAGReviewRequest) -> dict[str, Any]:
+async def rag_review(run_id: str, payload: RAGReviewRequest, request: Request) -> dict[str, Any]:
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="administrator access required")
     _rag_record_or_404(run_id)
     try:
         return await asyncio.to_thread(
@@ -658,7 +1049,9 @@ async def rag_review(run_id: str, payload: RAGReviewRequest) -> dict[str, Any]:
 
 @app.post("/api/v3/rag/runs/{run_id}/rollback", dependencies=[Depends(require_auth)])
 async def rag_rollback(run_id: str, payload: RAGRollbackRequest, request: Request) -> dict[str, Any]:
-    client = request.client.host if request.client else "local"
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="administrator access required")
+    client = _client_ip(request)
     if not rag_limiter.allow(f"rag-rollback:{client}"):
         raise HTTPException(status_code=429, detail="RAG rate limit exceeded; try again in a minute")
     _rag_record_or_404(run_id)
@@ -669,23 +1062,26 @@ async def rag_rollback(run_id: str, payload: RAGRollbackRequest, request: Reques
 
 
 @app.post("/api/v3/rag/runs/{run_id}/feedback", dependencies=[Depends(require_auth)])
-async def rag_feedback(run_id: str, payload: RAGFeedbackRequest) -> dict[str, Any]:
+async def rag_feedback(run_id: str, payload: RAGFeedbackRequest, request: Request) -> dict[str, Any]:
     _rag_record_or_404(run_id)
     try:
-        return await asyncio.to_thread(
+        result = await asyncio.to_thread(
             knowledge_agent.add_feedback,
             run_id,
             payload.reward,
             payload.dimension,
             payload.note,
         )
+        return _sanitize_local_paths(result, admin=_is_admin(request))
     except KeyError:
         raise HTTPException(status_code=404, detail="RAG run not found")
 
 
 @app.post("/api/v3/rag/runs/{run_id}/deep-review", dependencies=[Depends(require_auth)])
 async def rag_deep_review(run_id: str, request: Request) -> dict[str, Any]:
-    client = request.client.host if request.client else "local"
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="administrator access required")
+    client = _client_ip(request)
     if not rag_limiter.allow(f"rag-deep:{client}"):
         raise HTTPException(status_code=429, detail="RAG rate limit exceeded; try again in a minute")
     _rag_record_or_404(run_id)
@@ -696,19 +1092,25 @@ async def rag_deep_review(run_id: str, request: Request) -> dict[str, Any]:
 
 
 @app.get("/api/v3/rag/weights", dependencies=[Depends(require_auth)])
-async def rag_weights(limit: int = 50) -> dict[str, Any]:
+async def rag_weights(request: Request, limit: int = 50) -> dict[str, Any]:
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="administrator access required")
     items = await asyncio.to_thread(rag_store.weights, limit)
-    return {"items": items, "count": len(items)}
+    return _sanitize_local_paths({"items": items, "count": len(items)}, admin=_is_admin(request))
 
 
 @app.get("/api/v3/notes", dependencies=[Depends(require_auth)])
-async def notes_list() -> dict[str, Any]:
+async def notes_list(request: Request) -> dict[str, Any]:
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="administrator access required")
     items = await asyncio.to_thread(notes.list_notes)
-    return {"items": items, **{key: value for key, value in notes.status().items() if key != "latest"}}
+    return {"items": items, **{key: value for key, value in notes.status().items() if key not in {"latest", "root"}}}
 
 
 @app.get("/api/v3/notes/read", dependencies=[Depends(require_auth)])
-async def notes_read(path: str) -> dict[str, Any]:
+async def notes_read(request: Request, path: str) -> dict[str, Any]:
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="administrator access required")
     if not path.strip():
         raise HTTPException(status_code=422, detail="path is required")
     try:
@@ -720,11 +1122,11 @@ async def notes_read(path: str) -> dict[str, Any]:
 
 
 @app.get("/api/v3/library/resolve", dependencies=[Depends(require_auth)])
-async def library_resolve(q: str) -> dict[str, Any]:
+async def library_resolve(q: str, request: Request) -> dict[str, Any]:
     if not q.strip():
         raise HTTPException(status_code=422, detail="q is required")
     try:
-        return await oa.resolve(q)
+        return _sanitize_local_paths(await oa.resolve(q), admin=_is_admin(request))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
@@ -732,8 +1134,8 @@ async def library_resolve(q: str) -> dict[str, Any]:
 
 
 @app.post("/api/v2/db/search", dependencies=[Depends(require_auth)])
-async def db_search(payload: EvidenceRequest) -> dict[str, Any]:
-    if not db_limiter.allow("db-v2"):
+async def db_search(payload: EvidenceRequest, request: Request) -> dict[str, Any]:
+    if not db_limiter.allow(f"db-v2:{_client_ip(request)}"):
         raise HTTPException(status_code=429, detail="database rate limit exceeded")
     try:
         return await datasources.search_all(payload.query, payload.sources, payload.entity, payload.context)
@@ -742,8 +1144,8 @@ async def db_search(payload: EvidenceRequest) -> dict[str, Any]:
 
 
 @app.post("/api/v2/design", dependencies=[Depends(require_auth)])
-async def design_v2(payload: DesignRequest) -> dict[str, Any]:
-    if not design_limiter.allow("design-v2"):
+async def design_v2(payload: DesignRequest, request: Request) -> dict[str, Any]:
+    if not design_limiter.allow(f"design-v2:{_client_ip(request)}"):
         raise HTTPException(status_code=429, detail="design rate limit exceeded")
     options = payload.options or {}
     mode = str(options.get("mode") or "auto")
@@ -786,8 +1188,9 @@ async def graph_v2(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/api/v2/compute/capabilities", dependencies=[Depends(require_auth)])
-async def compute_capabilities() -> dict[str, Any]:
-    return await asyncio.to_thread(compute.capabilities)
+async def compute_capabilities(request: Request) -> dict[str, Any]:
+    result = await asyncio.to_thread(compute.capabilities)
+    return _sanitize_local_paths(result, admin=_is_admin(request))
 
 
 def _manual_compute_query(options: dict[str, Any]) -> str:
@@ -812,6 +1215,13 @@ def _current_user(request: Request) -> str:
 def _is_admin(request: Request) -> bool:
     try:
         return auth.public_account(_current_user(request)).get("role") == "admin"
+    except Exception:
+        return False
+
+
+def _is_shared_user(username: str | None) -> bool:
+    try:
+        return bool(auth.public_account(username).get("shared"))
     except Exception:
         return False
 
@@ -862,7 +1272,8 @@ async def compute_mechanism(payload: MechanismRequest, request: Request) -> dict
             raise HTTPException(status_code=422, detail=error)
         design = {"brief": {"query": query}, "query": query, "design_id": payload.design_id}
     try:
-        return await asyncio.to_thread(compute.start_job, design, payload.options or {}, _current_user(request))
+        result = await asyncio.to_thread(compute.start_job, design, payload.options or {}, _current_user(request))
+        return _sanitize_local_paths(result, admin=_is_admin(request))
     except ValueError as exc:
         await asyncio.to_thread(compute.record_rejected, design, payload.options or {}, str(exc))
         raise HTTPException(status_code=422, detail=str(exc))
@@ -877,14 +1288,14 @@ async def compute_job(job_id: str, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="compute job not found")
     if not _job_visible(job, request):
         raise HTTPException(status_code=404, detail="compute job not found")
-    return job
+    return _sanitize_local_paths(job, admin=_is_admin(request))
 
 
 @app.get("/api/v2/compute/jobs", dependencies=[Depends(require_auth)])
 async def compute_jobs(request: Request, limit: int = 100) -> dict[str, Any]:
     items = compute.list_jobs(max(1, min(500, limit)))
     items = [job for job in items if _job_visible(job, request)]
-    return {"items": items}
+    return _sanitize_local_paths({"items": items}, admin=_is_admin(request))
 
 
 @app.get("/api/v2/compute/jobs/{job_id}/artifacts/{artifact:path}", dependencies=[Depends(require_auth)])
@@ -912,7 +1323,10 @@ async def compute_export_json(job_id: str, request: Request) -> JSONResponse:
         raise HTTPException(status_code=404, detail="compute job not found")
     if not _job_visible(job, request):
         raise HTTPException(status_code=404, detail="compute job not found")
-    return JSONResponse(job, headers={"Content-Disposition": f'attachment; filename="{job_id}-parameters-and-results.json"'})
+    return JSONResponse(
+        _sanitize_local_paths(job, admin=_is_admin(request)),
+        headers={"Content-Disposition": f'attachment; filename="{job_id}-parameters-and-results.json"'},
+    )
 
 
 @app.get("/api/v2/compute/jobs/{job_id}/export/csv", dependencies=[Depends(require_auth)])
@@ -956,13 +1370,15 @@ async def compute_export_package(job_id: str, request: Request) -> FileResponse:
 
 @app.get("/api/v3/simulations", dependencies=[Depends(require_auth)])
 def simulation_list(request: Request, limit: int = 200) -> dict[str, Any]:
-    owner = None if _is_admin(request) else _current_user(request)
-    return {
+    admin = _is_admin(request)
+    owner = None if admin else _current_user(request)
+    payload = {
         "root": str(simulations.SIM_DIR),
         "training_root": str(simulations.TRAIN_DIR),
         "items": simulations.list_archives(limit, owner),
         "iterations": simulations.training_iterations(min(500, limit), owner),
     }
+    return _sanitize_local_paths(payload, admin=admin)
 
 
 @app.post("/api/v3/simulations/sync", dependencies=[Depends(require_auth)])
@@ -974,8 +1390,9 @@ async def simulation_sync(request: Request) -> dict[str, Any]:
 
 @app.get("/api/v3/training/iterations", dependencies=[Depends(require_auth)])
 def training_iterations(request: Request, limit: int = 200) -> dict[str, Any]:
-    owner = None if _is_admin(request) else _current_user(request)
-    return {"items": simulations.training_iterations(limit, owner)}
+    admin = _is_admin(request)
+    owner = None if admin else _current_user(request)
+    return _sanitize_local_paths({"items": simulations.training_iterations(limit, owner)}, admin=admin)
 
 
 @app.get("/api/health")
@@ -984,8 +1401,8 @@ async def health() -> dict[str, Any]:
 
 
 @app.get("/api/meta", dependencies=[Depends(require_auth)])
-async def meta() -> dict[str, Any]:
-    return {
+async def meta(request: Request) -> dict[str, Any]:
+    payload = {
         "version": __version__,
         "engine_version": engine.ENGINE_VERSION,
         "datasets": data.dataset_manifest(),
@@ -1001,11 +1418,12 @@ async def meta() -> dict[str, Any]:
         "privacy": {
             "telemetry": False,
             "network": "database connectors on explicit calls; RAG may call Europe PMC/OpenAlex OA APIs when local evidence is insufficient (disable with BIOFORGE_RAG_EXTERNAL=0)",
-            "rag_external": rag._external_enabled(),
-            "storage": str(data.RUNTIME_DIR),
-            "auth": "bearer token in runtime/.token (chmod 600)",
+            "rag_external": knowledge_agent._external_enabled(),
+            "storage": "server-local runtime directory (path not exposed)",
+            "auth": "optional server-side bearer token fallback; keep private",
         },
     }
+    return _sanitize_local_paths(payload, admin=_is_admin(request))
 
 
 @app.post("/api/parse", dependencies=[Depends(require_auth)])
@@ -1016,8 +1434,8 @@ async def parse(payload: DesignRequest) -> dict[str, Any]:
 
 
 @app.post("/api/design", dependencies=[Depends(require_auth)])
-async def design(payload: DesignRequest) -> dict[str, Any]:
-    if not design_limiter.allow("design"):
+async def design(payload: DesignRequest, request: Request) -> dict[str, Any]:
+    if not design_limiter.allow(f"design:{_client_ip(request)}"):
         raise HTTPException(status_code=429, detail="design rate limit exceeded; wait a minute")
     try:
         result = await asyncio.to_thread(engine.design, payload.query, payload.options, True)
@@ -1037,10 +1455,10 @@ async def datasets(name: str) -> dict[str, Any]:
 
 
 @app.get("/api/jobs/{job_id}", dependencies=[Depends(require_auth)])
-async def get_job(job_id: str) -> dict[str, Any]:
+async def get_job(job_id: str, request: Request) -> dict[str, Any]:
     _validate_job_id(job_id)
     try:
-        return engine.load_job(job_id)
+        return _sanitize_local_paths(engine.load_job(job_id), admin=_is_admin(request))
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="job not found")
 
@@ -1075,33 +1493,45 @@ async def spectra_match(payload: SpectraMatchRequest) -> dict[str, Any]:
 
 
 @app.post("/api/feedback", dependencies=[Depends(require_auth)])
-async def feedback(payload: FeedbackRequest) -> dict[str, Any]:
+async def feedback(payload: FeedbackRequest, request: Request) -> dict[str, Any]:
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="administrator access required")
     try:
-        return await asyncio.to_thread(training.record_feedback, payload.model_dump())
+        return _sanitize_local_paths(await asyncio.to_thread(training.record_feedback, payload.model_dump()), admin=False)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
 
 @app.get("/api/model/card", dependencies=[Depends(require_auth)])
-async def model_card() -> dict[str, Any]:
-    return {"card": training.load_card(), "stats": training.feedback_stats()}
+async def model_card(request: Request) -> dict[str, Any]:
+    payload = {"card": training.load_card(), "stats": training.feedback_stats()}
+    return _sanitize_local_paths(payload, admin=_is_admin(request))
 
 
 @app.post("/api/model/train", dependencies=[Depends(require_auth)])
-async def model_train(payload: TrainRequest) -> dict[str, Any]:
+async def model_train(payload: TrainRequest, request: Request) -> dict[str, Any]:
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="administrator access required")
     try:
-        return await asyncio.to_thread(training.train_model, payload.include_synthetic)
+        result = await asyncio.to_thread(training.train_model, payload.include_synthetic)
+        return _sanitize_local_paths(result, admin=False)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail="model training failed")
 
 
 @app.get("/api/model/feedback", dependencies=[Depends(require_auth)])
-async def model_feedback(limit: int = 50) -> dict[str, Any]:
-    return {"stats": training.feedback_stats(), "items": training.list_feedback(limit)}
+async def model_feedback(request: Request, limit: int = 50) -> dict[str, Any]:
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="administrator access required")
+    return _sanitize_local_paths(
+        {"stats": training.feedback_stats(), "items": training.list_feedback(limit)}, admin=True
+    )
 
 
 @app.delete("/api/model/feedback", dependencies=[Depends(require_auth)])
-async def model_feedback_delete(confirm: str = "no") -> dict[str, Any]:
+async def model_feedback_delete(request: Request, confirm: str = "no") -> dict[str, Any]:
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="administrator access required")
     if confirm != "yes-delete-all":
         raise HTTPException(status_code=400, detail="pass ?confirm=yes-delete-all to delete all feedback and the learned model")
     count = await asyncio.to_thread(training.delete_all_feedback)
@@ -1109,7 +1539,9 @@ async def model_feedback_delete(confirm: str = "no") -> dict[str, Any]:
 
 
 @app.get("/api/model/feedback.csv", dependencies=[Depends(require_auth)])
-async def model_feedback_csv() -> PlainTextResponse:
+async def model_feedback_csv(request: Request) -> PlainTextResponse:
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="administrator access required")
     content = await asyncio.to_thread(training.export_csv)
     return PlainTextResponse(content, media_type="text/csv; charset=utf-8")
 
@@ -1125,8 +1557,8 @@ async def validate_quick(payload: ValidateRequest) -> dict[str, Any]:
 
 
 @app.get("/api/db/uniprot", dependencies=[Depends(require_auth)])
-async def db_uniprot(q: str) -> dict[str, Any]:
-    if not db_limiter.allow("db"):
+async def db_uniprot(q: str, request: Request) -> dict[str, Any]:
+    if not db_limiter.allow(f"db:{_client_ip(request)}"):
         raise HTTPException(status_code=429, detail="database rate limit exceeded")
     query = _safe_query(q)
     payload = await _cached_http(
@@ -1147,8 +1579,8 @@ async def db_uniprot(q: str) -> dict[str, Any]:
 
 
 @app.get("/api/db/kegg", dependencies=[Depends(require_auth)])
-async def db_kegg(q: str) -> dict[str, Any]:
-    if not db_limiter.allow("db"):
+async def db_kegg(q: str, request: Request) -> dict[str, Any]:
+    if not db_limiter.allow(f"db:{_client_ip(request)}"):
         raise HTTPException(status_code=429, detail="database rate limit exceeded")
     query = _safe_query(q)
     text = await _cached_text(f"https://rest.kegg.jp/find/genes/{query}", "kegg")
@@ -1157,8 +1589,8 @@ async def db_kegg(q: str) -> dict[str, Any]:
 
 
 @app.get("/api/db/pubchem", dependencies=[Depends(require_auth)])
-async def db_pubchem(name: str) -> dict[str, Any]:
-    if not db_limiter.allow("db"):
+async def db_pubchem(name: str, request: Request) -> dict[str, Any]:
+    if not db_limiter.allow(f"db:{_client_ip(request)}"):
         raise HTTPException(status_code=429, detail="database rate limit exceeded")
     query = _safe_query(name)
     payload = await _cached_http(
@@ -1175,8 +1607,8 @@ async def db_pubchem(name: str) -> dict[str, Any]:
 
 
 @app.get("/api/db/chebi", dependencies=[Depends(require_auth)])
-async def db_chebi(q: str) -> dict[str, Any]:
-    if not db_limiter.allow("db"):
+async def db_chebi(q: str, request: Request) -> dict[str, Any]:
+    if not db_limiter.allow(f"db:{_client_ip(request)}"):
         raise HTTPException(status_code=429, detail="database rate limit exceeded")
     query = _safe_query(q)
     payload = await _cached_http(
@@ -1281,15 +1713,17 @@ async def lab_dataset_csv(dataset_id: str) -> PlainTextResponse:
 
 
 @app.delete("/api/v3/lab/datasets/{dataset_id}", dependencies=[Depends(require_auth)])
-async def lab_dataset_delete(dataset_id: str, confirm: str = "no") -> dict[str, Any]:
+async def lab_dataset_delete(dataset_id: str, request: Request, confirm: str = "no") -> dict[str, Any]:
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="administrator access required")
     if confirm != "yes-delete-dataset":
         raise HTTPException(status_code=400, detail="pass ?confirm=yes-delete-dataset to delete the dataset and its models")
     return await asyncio.to_thread(lab.delete_dataset, dataset_id)
 
 
 @app.post("/api/v3/lab/datasets/demo", dependencies=[Depends(require_auth)])
-async def lab_dataset_demo() -> dict[str, Any]:
-    if not lab_limiter.allow("lab-demo"):
+async def lab_dataset_demo(request: Request) -> dict[str, Any]:
+    if not lab_limiter.allow(f"lab-demo:{_client_ip(request)}"):
         raise HTTPException(status_code=429, detail="lab rate limit exceeded")
     return await asyncio.to_thread(lab.import_demo)
 
@@ -1307,8 +1741,8 @@ async def lab_demo_csv() -> PlainTextResponse:
 
 
 @app.post("/api/v3/lab/datasets", dependencies=[Depends(require_auth)])
-async def lab_dataset_import(payload: LabImportRequest) -> dict[str, Any]:
-    if not lab_limiter.allow("lab-import"):
+async def lab_dataset_import(payload: LabImportRequest, request: Request) -> dict[str, Any]:
+    if not lab_limiter.allow(f"lab-import:{_client_ip(request)}"):
         raise HTTPException(status_code=429, detail="lab rate limit exceeded")
     return await asyncio.to_thread(
         lab.import_dataset,
@@ -1318,8 +1752,8 @@ async def lab_dataset_import(payload: LabImportRequest) -> dict[str, Any]:
 
 
 @app.post("/api/v3/lab/datasets/{dataset_id}/rows", dependencies=[Depends(require_auth)])
-async def lab_dataset_rows(dataset_id: str, payload: LabAppendRequest) -> dict[str, Any]:
-    if not lab_limiter.allow("lab-append"):
+async def lab_dataset_rows(dataset_id: str, payload: LabAppendRequest, request: Request) -> dict[str, Any]:
+    if not lab_limiter.allow(f"lab-append:{_client_ip(request)}"):
         raise HTTPException(status_code=429, detail="lab rate limit exceeded")
     return await asyncio.to_thread(
         lab.append_rows, dataset_id, payload.rows,
@@ -1328,8 +1762,8 @@ async def lab_dataset_rows(dataset_id: str, payload: LabAppendRequest) -> dict[s
 
 
 @app.post("/api/v3/lab/train", dependencies=[Depends(require_auth)])
-async def lab_train(payload: LabTrainRequest) -> dict[str, Any]:
-    if not training_limiter.allow("lab-train"):
+async def lab_train(payload: LabTrainRequest, request: Request) -> dict[str, Any]:
+    if not training_limiter.allow(f"lab-train:{_client_ip(request)}"):
         raise HTTPException(status_code=429, detail="training rate limit exceeded; wait a minute")
     return await asyncio.to_thread(
         lab.train_model,
@@ -1350,15 +1784,15 @@ async def lab_model(model_id: str) -> dict[str, Any]:
 
 
 @app.post("/api/v3/lab/models/{model_id}/retrain", dependencies=[Depends(require_auth)])
-async def lab_model_retrain(model_id: str) -> dict[str, Any]:
-    if not training_limiter.allow("lab-retrain"):
+async def lab_model_retrain(model_id: str, request: Request) -> dict[str, Any]:
+    if not training_limiter.allow(f"lab-retrain:{_client_ip(request)}"):
         raise HTTPException(status_code=429, detail="training rate limit exceeded; wait a minute")
     return await asyncio.to_thread(lab.retrain_model, model_id)
 
 
 @app.post("/api/v3/lab/optimize", dependencies=[Depends(require_auth)])
-async def lab_optimize(payload: LabOptimizeRequest) -> dict[str, Any]:
-    if not lab_limiter.allow("lab-optimize"):
+async def lab_optimize(payload: LabOptimizeRequest, request: Request) -> dict[str, Any]:
+    if not lab_limiter.allow(f"lab-optimize:{_client_ip(request)}"):
         raise HTTPException(status_code=429, detail="lab rate limit exceeded")
     return await asyncio.to_thread(
         lab.optimize,
@@ -1380,15 +1814,15 @@ async def lab_run_csv(run_id: str) -> PlainTextResponse:
 
 
 @app.post("/api/v3/lab/predict", dependencies=[Depends(require_auth)])
-async def lab_predict(payload: LabPredictRequest) -> dict[str, Any]:
-    if not lab_limiter.allow("lab-predict"):
+async def lab_predict(payload: LabPredictRequest, request: Request) -> dict[str, Any]:
+    if not lab_limiter.allow(f"lab-predict:{_client_ip(request)}"):
         raise HTTPException(status_code=429, detail="lab rate limit exceeded")
     return await asyncio.to_thread(lab.predict, payload.model_id, payload.records)
 
 
 @app.post("/api/v3/lab/feedback", dependencies=[Depends(require_auth)])
-async def lab_feedback(payload: LabFeedbackRequest) -> dict[str, Any]:
-    if not lab_limiter.allow("lab-feedback"):
+async def lab_feedback(payload: LabFeedbackRequest, request: Request) -> dict[str, Any]:
+    if not lab_limiter.allow(f"lab-feedback:{_client_ip(request)}"):
         raise HTTPException(status_code=429, detail="lab rate limit exceeded")
     return await asyncio.to_thread(
         lab.record_feedback,
@@ -1398,12 +1832,24 @@ async def lab_feedback(payload: LabFeedbackRequest) -> dict[str, Any]:
 
 
 @app.get("/api/v3/tools", dependencies=[Depends(require_auth)])
-async def tools_get() -> dict[str, Any]:
-    return await asyncio.to_thread(compute.tool_settings)
+async def tools_get(request: Request) -> dict[str, Any]:
+    settings = await asyncio.to_thread(compute.tool_settings)
+    if _is_admin(request):
+        return settings
+    return {
+        "paths": {},
+        "available": settings.get("available", {}),
+        "defaults": settings.get("defaults", {}),
+        "editable": [],
+        "directory_keys": [],
+        "read_only": True,
+    }
 
 
 @app.put("/api/v3/tools", dependencies=[Depends(require_auth)])
-async def tools_update(payload: ToolPathsRequest) -> dict[str, Any]:
+async def tools_update(payload: ToolPathsRequest, request: Request) -> dict[str, Any]:
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="administrator access required")
     try:
         return await asyncio.to_thread(compute.update_tool_settings, payload.paths)
     except ValueError as exc:

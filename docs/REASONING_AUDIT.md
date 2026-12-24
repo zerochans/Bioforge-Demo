@@ -100,8 +100,8 @@ v2.1.0 使用 UniProt 的 `taxonId`，调用 `interaction_partners`。`beta-lact
 已执行：
 
 ```bash
-cd /home/h3c/md-agent/bioforge/v2.1.0
-/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python -m pytest -q
+cd $HOME/md-agent/bioforge/v2.1.0
+$HOME/softwares/anaconda3/envs/molecule_tools/bin/python -m pytest -q
 ```
 
 结果：`25 passed`。

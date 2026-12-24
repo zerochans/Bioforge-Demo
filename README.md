@@ -1,17 +1,23 @@
-# BioForge Studio 3.4.0
+# BioForge Studio 3.8.0
 
 GitHub 仓库：<https://github.com/zerochans/Bioforge-Demo>  
 iOS CI：[![Build iOS unsigned IPA](https://github.com/zerochans/Bioforge-Demo/actions/workflows/build-ios-unsigned.yml/badge.svg)](https://github.com/zerochans/Bioforge-Demo/actions/workflows/build-ios-unsigned.yml)  
-3.4.0 当前构建：Android APK `dist/BioForgeStudio-3.4.0.apk`（versionCode 10，370,287 bytes，SHA-256 `1bb9c7f9b30c073629591d1c6b80e9cff907b42f2d80e8835d88ba67006dd34c`）；iOS 未签名 IPA [BioForgeStudio-3.4.0-unsigned.ipa](https://github.com/zerochans/Bioforge-Demo/releases/download/ios-unsigned-3.4.0/BioForgeStudio-3.4.0-unsigned.ipa)（650,060 bytes，SHA-256 `ccd2cb867d00898639c5ab95b3595646c1426906321238fa2f8ee44bdbc2357c`，[Release](https://github.com/zerochans/Bioforge-Demo/releases/tag/ios-unsigned-3.4.0) · [run](https://github.com/zerochans/Bioforge-Demo/actions/runs/42540595727)）。未签名 IPA 需重签后安装；3.3.0/3.2.2 历史 IPA 仍保留。
+3.8.0 以 Web/API 为主；移动端继续兼容 Android/iOS 3.4.0 外壳（未重打 APK/IPA）。3.4.0 构建信息：Android APK `dist/BioForgeStudio-3.4.0.apk`（versionCode 10，370,287 bytes，SHA-256 `1bb9c7f9b30c073629591d1c6b80e9cff907b42f2d80e8835d88ba67006dd34c`）；iOS 未签名 IPA [BioForgeStudio-3.4.0-unsigned.ipa](https://github.com/zerochans/Bioforge-Demo/releases/download/ios-unsigned-3.4.0/BioForgeStudio-3.4.0-unsigned.ipa)（650,060 bytes，SHA-256 `ccd2cb867d00898639c5ab95b3595646c1426906321238fa2f8ee44bdbc2357c`，[Release](https://github.com/zerochans/Bioforge-Demo/releases/tag/ios-unsigned-3.4.0) · [run](https://github.com/zerochans/Bioforge-Demo/actions/runs/42540595727)）。未签名 IPA 需重签后安装；3.3.0/3.2.2 历史 IPA 仍保留。
 
 把一个产品目标，变成**一组可比较、可追溯、可计算**的食品配方或生物设计方案，并把配方/工艺实验数据接成**训练 → 不确定性 → 贝叶斯优化 → 实测回灌**的本地闭环。
 
-BioForge Studio 3.4.0 在 3.3.0 的 LangGraph RAG + 人工审核基础上，新增 **多用户注册/停用与数据隔离、每用户助手/反馈/输入历史、模拟结果归档与训练候选队列、完整结果下载、大结构预览、移动端启动兜底和二进制导出**。RAG 审核通过的候选写入 `runtime/knowledge_candidates/`，只用于检索复核，不冒充同行评审、监管批准或监督训练标签。
+## v3.8.0 重点
 
+- **设计前置判断**：`/api/v3/design/preflight` 与 `/api/v3/design/gated` 先识别领域、配料/约束和本地证据匹配，证据不足或超出范围时拦截或要求澄清；记录判断、方案与反馈到 `runtime/training/`，管理员可查看摘要和导出。
+- **认证增强**：忘记密码（短信验证码 + 可选密保）、密保设置、头像上传（服务端转 512×512 PNG，限制像素数）、15 分钟单路径 HMAC 下载授权。
+- **百万 OA 文献**：本地 SQLite + PostgreSQL 16/pgvector 同步 1,012,291 篇、2,517,719 文本块、2,730,172 实体、6,791,522 边；检索改为 FTS 优先、仅零结果时回退，统计使用内存+磁盘缓存。
+- **安全加固**：认证默认开启；笔记、RAG 审核队列/权重、知识候选、模型训练/反馈导出与实验室数据集删除仅管理员可用；公共共享账号禁止自助改密/密保并隐藏个人反馈、输入与助手历史；工具路径读写仅管理员；非管理员 API 响应统一移除服务器本地路径与数据库连接串；限流按真实客户端 IP 分桶；HTTPS 下 Cookie 自动加 `Secure`，并输出 CSP、HSTS 等安全头。生产部署务必使用独立强管理员密码，并不要将 `runtime/`、`.env` 或任何 token 提交到 Git。
+- **移动端兼容**：保留 3.4 壳可识别的 `#login-gate`、欢迎页和登录流程；Web 资源版本 `r7` 已同步到 Android/iOS 资源目录。
+- **远程访问**：[`docs/REMOTE_ACCESS.md`](docs/REMOTE_ACCESS.md) 对比 Tailscale Serve（私网）、Tailscale Funnel（公开 HTTPS；当前保留 443→`127.0.0.1:8000`，新增 8443→`127.0.0.1:8010`）与 Cloudflare Tunnel + Access；Funnel 属公开入口，必须配合应用层认证与独立强密码。
 
 > **科学边界**：配方、指标、稳定性与机制结果仍是 curated prior、模板估算或计算假设；RAG 回答需人工审核，不能替代系统综述、同行评审、法规批准或湿实验。模型实验室是表格回归 + 采集函数，不是机理模型、通用大模型、法规批准、食品安全结论或湿实验替代品。演示集是 180 行合成数据，训练时必须显式确认。没有湿实验数据时，A 级证据仍为空。
 
-## v3.4.0 重点
+## v3.4.0 重点（历史）
 
 - **多用户与隔离**：手机号验证码注册、PBKDF2 账户、管理员停用/恢复、每用户助手/反馈/输入日志；计算作业按 `owner` 隔离，非管理员不能读取他人作业或结构。未配置短信网关时验证码只写入本机 outbox，并明确提示“未发送真实短信”。
 - **结果归档**：完成的模拟作业自动复制到 `runtime/模拟/` 并写 `archive.json`；`runtime/训练/iterations.jsonl` 只排队 `queued_for_review`，不把模拟/文献值当作实验真值。
@@ -24,7 +30,7 @@ BioForge Studio 3.4.0 在 3.3.0 的 LangGraph RAG + 人工审核基础上，新�
 ## v3.3.0 重点
 
 - **RAG 路由**：`plan → 本地 BM25 → 图谱扩展 → 质量门控 → 外部 OA → 生成 → 逐句核验 → 回查`，由 LangGraph 状态图执行；证据不足时明确显示 `weak/insufficient` 警告。
-- **本地优先**：10,000 篇 OA、25,062 chunks、48,544 实体、76,954 边；只有 12 篇有本地全文，回答会提示“多数仅有题录/摘要”。
+- **本地优先**：1,012,291 篇 OA、2,517,719 chunks、2,730,172 实体、6,791,522 边；只有 12 篇有本地全文，回答会提示“多数仅有题录/摘要”。
 - **外部回退**：Europe PMC OA + OpenAlex，24 小时缓存；外部材料标记 `external_needs_review`，不自动升级为已验证。
 - **人工监督**：所有回答 `pending_review`；支持 approve/reject/rollback（保留旧记录并生成新 run）、审核备注、修订答案和反馈权重。
 - **可审计记录**：SQLite `runtime/rag/rag.sqlite3` 保存 `rag_runs`、`rag_reviews`、`rag_feedback`、`rag_relation_weights`；接口见 `/api/v3/rag/*`。
@@ -53,7 +59,7 @@ BioForge Studio 3.4.0 在 3.3.0 的 LangGraph RAG + 人工审核基础上，新�
 ## v3.2.1 重点
 
 - **端口**：BioForge 固定 8010；8003 已释放给 RustDesk。
-- **知识库**：PostgreSQL 16.15 + pgvector 0.8.7，10,000 文献、25,062 文本块、48,544 实体、76,954 边；全文检索失败回退 SQLite。
+- **知识库**：PostgreSQL 16 + pgvector 0.8.7，1,012,291 文献、2,517,719 文本块、2,730,172 实体、6,791,522 边；全文检索失败回退 SQLite FTS5。
 - **资源库**：7 组 45 条合法来源，DOI/PMID 解析、SCUT/CARSI 官方入口；不提供 Sci-Hub，不收集校园密码。
 - **界面**：12 套主题 + 明暗模式、低干扰背景、资源快速弹层、设置页数据库状态卡。
 - **构建**：Docker 使用清华 apt/PyPI 镜像构建成功；APK 3.2.1（versionCode 7）v2/v3 签名通过。
@@ -116,8 +122,8 @@ BioForge Studio 3.4.0 在 3.3.0 的 LangGraph RAG + 人工审核基础上，新�
 ## 快速开始
 
 ```bash
-cd /home/h3c/md-agent/bioforge/v3.0.0
-PYTHON=/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python ./scripts/run_server.sh
+cd /path/to/bioforge-restore
+PYTHON=python3 ./scripts/run_server.sh
 ```
 
 服务默认监听 `0.0.0.0:8010`（`BIOFORGE_HOST` 可覆盖）。局域网真机访问 `http://<本机LAN-IP>:8010/`。
@@ -131,12 +137,12 @@ PYTHON=/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python ./scripts/ru
 curl -s -b cookies.txt http://127.0.0.1:8010/api/v3/knowledge/status
 ```
 
-当前库：10,000 篇文献元数据、25,062 个文本块、48,544 个图谱实体、76,954 条边；`embedding vector(1024)` 已建列但尚未生成向量。文献检索使用 PostgreSQL `tsvector`，失败时回退 SQLite FTS5。完整来源、许可和官方跳转在软件“资源库”；不提供 Sci-Hub 或付费墙绕过链接，不收集校园账号密码。DOI/PMID 解析只调用 Crossref、Europe PMC、Unpaywall 等合法接口。
+当前库：1,012,291 篇文献元数据、2,517,719 个文本块、2,730,172 个图谱实体、6,791,522 条边；`embedding vector(1024)` 已建列但尚未生成向量。文献检索使用 PostgreSQL `tsvector`，失败时回退 SQLite FTS5。完整来源、许可和官方跳转在软件“资源库”；不提供 Sci-Hub 或付费墙绕过链接，不收集校园账号密码。DOI/PMID 解析只调用 Crossref、Europe PMC、Unpaywall 等合法接口。
 
 首次启动会生成：
 
-- 登录：`runtime/login.txt`（默认 `admin` / `bioforge-demo`）
-- API token：`runtime/.token`（可选 Bearer 回退）
+- 登录：首次启动生成 `runtime/login.txt`（默认演示凭据；生产环境必须立即改为独立的强管理员口令，实际口令不写入仓库）
+- API token：`runtime/.token`（可选 Bearer 回退，等同管理员权限，切勿公开）
 - 会话密钥：`runtime/.session_secret`
 - Lab 数据库：`runtime/lab.db`
 - 模型 artifact：`runtime/models/lab/`
@@ -170,10 +176,10 @@ Token 只用于 API 鉴权，不是数据库密钥，也不会发送给第三方
 adb install -r dist/BioForgeStudio-3.4.0.apk
 ```
 
-APK 是 WebView 客户端。首次启动必须填写服务器地址，例如 `http://10.194.51.41:8010/`，点“测试并保存”会请求 `/api/health` 验证；之后可从登录页或设置页重新打开服务器配置。
+APK 是 WebView 客户端。首次启动必须填写服务器地址，例如 `http://<服务器局域网IP>:8010/`，点“测试并保存”会请求 `/api/health` 验证；之后可从登录页或设置页重新打开服务器配置。
 
 - 服务器需先启动，手机与电脑在同一局域网
-- 服务监听 `0.0.0.0:8010`；默认登录 `admin` / `bioforge-demo`
+- 服务监听 `0.0.0.0:8010`；首次部署后立即修改演示管理员口令（见 `runtime/login.txt`）
 - 明文 HTTP 仅用于可信局域网；跨公网部署请使用 HTTPS 反向代理
 - Android 模拟器可用 `http://10.0.2.2:8010/`
 - Lab 的 CSV 导出通过 Android 文件保存对话框；CSV/JSON 导入使用系统文件选择器
@@ -279,6 +285,7 @@ python scripts/literature_pipeline.py enrich --limit 1000
 - 生成按年份分目录的 Obsidian 笔记，含 DOI/PMCID/许可/摘要/标签；topic 之外还有 `mesh/`、`keyword/`、`chemical/` 标签。
 - 知识图谱节点为论文、概念、作者、期刊；边保留 `mentions` / `authored_by` / `published_in` 及证据。
 - 2026-10-22 实跑：10,000 篇元数据、10,000 条 Obsidian 笔记、25,062 个文本块、48,544 个实体、76,954 条边；12 篇 OA 全文转为 Markdown；9,197 条有 PMID 记录补全 MeSH/关键词/化合物。
+- 2026-12-14 复跑：Europe PMC OA 采集 1,012,291 篇、2,517,719 个文本块、2,730,172 个实体、6,791,522 条边；PostgreSQL 19 GB，SQLite 约 8.7 GB，向量仍为 0（未伪造）。
 - Europe PMC PDF 端点对脚本返回 403，因此全文优先使用官方 `fullTextXML`；仍保留 PDF 下载与 `pdftotext` 转换路径。
 - 详见 `docs/LITERATURE_PIPELINE.md`。使用前仍需逐条核对原文、许可和期刊条款。
 
@@ -350,7 +357,7 @@ v2 接口保持不变，详见 `docs/API_V2.md`。
 
 ```bash
 curl -s -c cookies.txt -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"bioforge-demo"}' \
+  -d '{"username":"<username>","password":"<password>"}' \
   http://127.0.0.1:8010/api/auth/login
 
 curl -s -b cookies.txt -X POST http://127.0.0.1:8010/api/v3/lab/datasets/demo
@@ -363,8 +370,8 @@ curl -s -b cookies.txt -H 'Content-Type: application/json' \
 ## 测试
 
 ```bash
-cd /home/h3c/md-agent/bioforge/v3.0.0
-/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python -m pytest tests -q
+cd /path/to/bioforge-restore
+python3 -m pytest tests -q
 ```
 
 覆盖：v1 生物设计/报告/MCP、v2.1 食品/证据/组成/登录、v3 Lab 导入/推断/合成 opt-in/训练/泄漏标记/优化/预测/回灌/CSV/删除/鉴权、计算参数夹取、工具 API、结构代理与静态资源、生物设计 ID/图谱回归、文献检索、多组合计算、复合物拓扑与 MD 模式。共 64 项。

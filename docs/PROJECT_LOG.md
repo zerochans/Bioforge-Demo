@@ -11,7 +11,7 @@
 ### 1. 环境与可行性
 
 - 确认主机：Ubuntu，64 核，503 GB RAM，磁盘约 15 GB 可用（97% 已用）。
-- Python：`/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python`（3.10.20），已有 RDKit、OpenMM、Biopython、scikit-learn、matplotlib、networkx、reportlab、Pillow、torch。
+- Python：`$HOME/softwares/anaconda3/envs/molecule_tools/bin/python`（3.10.20），已有 RDKit、OpenMM、Biopython、scikit-learn、matplotlib、networkx、reportlab、Pillow、torch。
 - 安装 FastAPI、uvicorn、pytest、httpx、requests（`--no-cache-dir`）。
 - 验证网络：PyPI、UniProt、KEGG、PubChem、ChEBI、dl.google.com 可用；FPbase 403。
 - 安装 Android SDK：cmdline-tools、platforms;android-34、build-tools;34.0.0、platform-tools（约 458 MB）。

@@ -21,29 +21,16 @@ import httpx
 
 from . import data, simulations
 
+_HOME = Path.home()
+_CONDA = _HOME / "softwares" / "anaconda3" / "envs"
 MOLECULE_PYTHON = os.environ.get("BIOFORGE_PYTHON", sys.executable)
-GMX = os.environ.get(
-    "BIOFORGE_GMX",
-    "/home/h3c/softwares/anaconda3/envs/qmmm_env/bin.AVX2_256/gmx",
-)
-GMXLIB = os.environ.get(
-    "BIOFORGE_GMXLIB",
-    "/home/h3c/softwares/anaconda3/envs/qmmm_env/share/gromacs/top",
-)
-CP2K = os.environ.get("BIOFORGE_CP2K", "/home/h3c/softwares/anaconda3/envs/qmmm_env/bin/cp2k.ssmp")
-CP2K_DATA = os.environ.get(
-    "BIOFORGE_CP2K_DATA",
-    "/home/h3c/softwares/anaconda3/envs/qmmm_env/share/cp2k/data",
-)
-MK_RECEPTOR = os.environ.get(
-    "BIOFORGE_MK_RECEPTOR",
-    "/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/mk_prepare_receptor.py",
-)
-MK_LIGAND = os.environ.get(
-    "BIOFORGE_MK_LIGAND",
-    "/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/mk_prepare_ligand.py",
-)
-OBABEL = os.environ.get("BIOFORGE_OBABEL", "/home/h3c/softwares/anaconda3/envs/mychem/bin/obabel")
+GMX = os.environ.get("BIOFORGE_GMX", str(_CONDA / "qmmm_env/bin.AVX2_256/gmx"))
+GMXLIB = os.environ.get("BIOFORGE_GMXLIB", str(_CONDA / "qmmm_env/share/gromacs/top"))
+CP2K = os.environ.get("BIOFORGE_CP2K", str(_CONDA / "qmmm_env/bin/cp2k.ssmp"))
+CP2K_DATA = os.environ.get("BIOFORGE_CP2K_DATA", str(_CONDA / "qmmm_env/share/cp2k/data"))
+MK_RECEPTOR = os.environ.get("BIOFORGE_MK_RECEPTOR", str(_CONDA / "molecule_tools/bin/mk_prepare_receptor.py"))
+MK_LIGAND = os.environ.get("BIOFORGE_MK_LIGAND", str(_CONDA / "molecule_tools/bin/mk_prepare_ligand.py"))
+OBABEL = os.environ.get("BIOFORGE_OBABEL", str(_CONDA / "mychem/bin/obabel"))
 ACPYPE = os.environ.get(
     "BIOFORGE_ACPYPE",
     str(Path(MOLECULE_PYTHON).parent / "acpype"),

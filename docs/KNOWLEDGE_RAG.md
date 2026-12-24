@@ -79,7 +79,7 @@ LangGraph 节点：
 
 ### 4.1 本地检索
 
-- 数据库：`/media/h3c/Win11Pro X64/data/literature/bioforge_literature.db`（可用 `BIOFORGE_LITERATURE_DB` 覆盖）。
+- 数据库：`/media/$USER/Win11Pro X64/data/literature/bioforge_literature.db`（可用 `BIOFORGE_LITERATURE_DB` 覆盖）。
 - 规模：10,000 篇 OA 论文、25,062 chunks、48,544 实体、76,954 边；仅 12 篇有本地全文。
 - 检索：`chunks_fts` + BM25，按 `query_text.relevance` 重排；保留 `snippet`、许可、DOI/PMCID、来源链接。
 - 本地条目必须标为 `source=Local SQLite BM25`，不能和外部条目混为一谈。

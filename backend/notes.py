@@ -5,7 +5,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-DEFAULT_OBSIDIAN_DIR = "/media/h3c/Win11Pro X64/data/literature/obsidian/00-BioForge"
+_DEFAULT_OBSIDIAN_DIR = Path("/media") / Path.home().name / "Win11Pro X64/data/literature/obsidian/00-BioForge"
+DEFAULT_OBSIDIAN_DIR = str(_DEFAULT_OBSIDIAN_DIR)
 OBSIDIAN_DIR = Path(os.environ.get("BIOFORGE_OBSIDIAN_DIR", DEFAULT_OBSIDIAN_DIR)).expanduser()
 MAX_BYTES = 2_000_000
 

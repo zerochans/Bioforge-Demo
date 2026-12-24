@@ -182,8 +182,9 @@ def build(sr_json: Path, output: Path) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--sr-json", type=Path, default=Path("/tmp/opencode/fdc/FoodData_Central_sr_legacy_food_json_2018-04.json"))
-    parser.add_argument("--download", type=Path, default=Path("/tmp/opencode/fdc/sr.zip"))
+    fdc_dir = ROOT / "data" / "fdc"
+    parser.add_argument("--sr-json", type=Path, default=fdc_dir / "FoodData_Central_sr_legacy_food_json_2018-04.json")
+    parser.add_argument("--download", type=Path, default=fdc_dir / "sr.zip")
     parser.add_argument("--output", type=Path, default=ROOT / "data" / "ingredient_composition.json")
     args = parser.parse_args()
     if not args.sr_json.exists():

@@ -65,7 +65,7 @@ push 到 `main` 且改动涉及 `ios/BioForgeStudio/**`、`ios/BioForgeStudio.xc
 - **正式签名**：使用 Apple Developer Program 的 Development/Ad Hoc/App Store 证书和 provisioning profile，通过 Xcode Archive 或签名版 CI 导出 `.ipa`。TestFlight/App Store 还需要 Apple 审核。
 - **临时网页入口**：在 iPhone Safari 打开服务器地址并“添加到主屏幕”，可得到 PWA 入口，但这不是原生 IPA，也不能替代 App Store 安装。
 
-安装后在 App 首次启动页面填写服务器地址。手机必须能访问该地址；例如当前局域网服务器可用 `http://10.194.51.41:8010/`，网络变化后以实际 IP 为准。公网必须使用 HTTPS，不要把 `8010` 明文端口直接暴露到公网。
+安装后在 App 首次启动页面填写服务器地址。手机必须能访问该地址；例如当前局域网服务器可用 `http://<server-lan-ip>:8010/`，网络变化后以实际 IP 为准。公网必须使用 HTTPS，不要把 `8010` 明文端口直接暴露到公网。
 
 ## 签名版 CI 的扩展条件
 

@@ -8,6 +8,10 @@ runtime/
 logs/
 run1/
 *.log
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite3-*
 .env
 .env.*
 !.env.example

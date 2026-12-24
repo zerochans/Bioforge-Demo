@@ -7,7 +7,7 @@
 ### 本机
 
 ```bash
-cd /home/h3c/md-agent/bioforge/v3.0.0
+cd $HOME/md-agent/bioforge/v3.0.0
 BIOFORGE_HOST=0.0.0.0 BIOFORGE_PORT=8010 ./scripts/run_server.sh
 ```
 
@@ -15,7 +15,7 @@ BIOFORGE_HOST=0.0.0.0 BIOFORGE_PORT=8010 ./scripts/run_server.sh
 
 ### 手机局域网
 
-手机和电脑连接同一 Wi-Fi，使用电脑的局域网 IP，例如 `http://10.194.51.41:8010`。`127.0.0.1` 只指手机自己，不能用来访问电脑。若打不开，检查防火墙、端口 8010 和 IP 是否变化。
+手机和电脑连接同一 Wi-Fi，使用电脑的局域网 IP，例如 `http://<server-lan-ip>:8010`。`127.0.0.1` 只指手机自己，不能用来访问电脑。若打不开，检查防火墙、端口 8010 和 IP 是否变化。
 
 ### 远程客户
 
@@ -63,7 +63,7 @@ BIOFORGE_HOST=0.0.0.0 BIOFORGE_PORT=8010 ./scripts/run_server.sh
 
 ## 6. 本地文献库与标签
 
-数据目录：`/media/h3c/Win11Pro X64/data/literature/`
+数据目录：`/media/$USER/Win11Pro X64/data/literature/`
 
 - SQLite：`bioforge_literature.db`
 - Obsidian：`obsidian/<year>/*.md`
@@ -98,7 +98,7 @@ BIOFORGE_HOST=0.0.0.0 BIOFORGE_PORT=8010 ./scripts/run_server.sh
 |---|---|
 | 手机打不开 | 确认使用电脑局域网 IP + 8010；`127.0.0.1` 错误；检查同一 Wi-Fi 和防火墙 |
 | 登录失败 | 查看 `runtime/login.txt`；密码已修改则使用新密码 |
-| Internal Server Error | 查看 `logs/bioforge.log` / `/tmp/opencode/server-v32.log` |
+| Internal Server Error | 查看 `logs/bioforge.log` |
 | 公网 502 | 检查 Caddy/Tunnel 到 `app:8010` 的连通性；`docker compose logs` |
 | 计算失败 | 展开“本地软件接口”检查 Vina/GROMACS/CP2K；查看作业 `error` |
 | 3D 空白 | 确认结构文件有 ATOM/HETATM 或 GRO 原子行；检查浏览器控制台 |
@@ -194,7 +194,7 @@ BIOFORGE_HOST=0.0.0.0 BIOFORGE_PORT=8010 ./scripts/run_server.sh
 - 使用指南页的助手卡片显示 Ollama 状态；问题只发送到本机 `127.0.0.1:11434`，不经过第三方 API。
 - 回答是本地模型输出，可能错误；不要输入密码、密钥、未发表数据或个人信息。
 - 助手限流 8 次/60 秒；历史保存到 `runtime/assistant/history.jsonl`，按月备份。
-- 笔记卡片只读浏览指定 Obsidian 目录；默认 `/media/h3c/Win11Pro X64/data/literature/obsidian/00-BioForge`，可用 `BIOFORGE_OBSIDIAN_DIR` 覆盖。
+- 笔记卡片只读浏览指定 Obsidian 目录；默认 `/media/$USER/Win11Pro X64/data/literature/obsidian/00-BioForge`，可用 `BIOFORGE_OBSIDIAN_DIR` 覆盖。
 - 笔记单文件上限 2 MB，禁止目录穿越；软件不写入、不删除、不同步 Obsidian 文件。
 
 ### 3D 与图谱

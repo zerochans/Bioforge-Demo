@@ -3,8 +3,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 if [ -z "${PYTHON:-}" ]; then
-  if [ -x "/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python" ]; then
-    PYTHON="/home/h3c/softwares/anaconda3/envs/molecule_tools/bin/python"
+  if [ -x "$HOME/softwares/anaconda3/envs/molecule_tools/bin/python" ]; then
+    PYTHON="$HOME/softwares/anaconda3/envs/molecule_tools/bin/python"
   else
     PYTHON="python3"
   fi

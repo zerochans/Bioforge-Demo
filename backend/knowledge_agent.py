@@ -17,6 +17,16 @@ import httpx
 from . import data, knowledge_candidates, literature, query_text, rag_store
 
 try:
+    # langchain_core 0.3.x reads langchain.debug, but langchain 1.x removed it.
+    # Keep the pinned langchain_core working without downgrading the shared env.
+    import langchain
+
+    if not hasattr(langchain, "debug"):
+        langchain.debug = False
+except Exception:
+    pass
+
+try:
     from langchain_core.documents import Document
     from langchain_core.output_parsers import StrOutputParser
     from langchain_core.prompts import ChatPromptTemplate
